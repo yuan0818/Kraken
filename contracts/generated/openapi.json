@@ -1298,6 +1298,83 @@
         "operationId": "dashboard_summary_api_dashboard_get",
         "parameters": [
           {
+            "name": "app_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "App Id"
+            }
+          },
+          {
+            "name": "module_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Module Id"
+            }
+          },
+          {
+            "name": "device_platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "android",
+                    "ios",
+                    "browser"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Device Platform"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "P0",
+                    "P1",
+                    "P2",
+                    "P3"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level"
+            }
+          },
+          {
             "name": "days",
             "in": "query",
             "required": false,
@@ -4350,6 +4427,144 @@
             },
             "type": "array",
             "title": "Recent"
+          },
+          "settled_cases": {
+            "type": "integer",
+            "title": "Settled Cases"
+          },
+          "excluded_cases": {
+            "type": "integer",
+            "title": "Excluded Cases"
+          },
+          "first_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Pass Rate"
+          },
+          "final_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Pass Rate"
+          },
+          "effective_conclusion_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Conclusion Rate"
+          },
+          "coverage_total": {
+            "type": "integer",
+            "title": "Coverage Total"
+          },
+          "coverage_verified": {
+            "type": "integer",
+            "title": "Coverage Verified"
+          },
+          "coverage_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Rate"
+          },
+          "critical_risk_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Critical Risk Count"
+          },
+          "critical_risks": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardRisk"
+            },
+            "type": "array",
+            "title": "Critical Risks"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardLevel"
+            },
+            "type": "array",
+            "title": "Levels"
+          },
+          "modules": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardModule"
+            },
+            "type": "array",
+            "title": "Modules"
+          },
+          "causes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Causes"
+          },
+          "failure_evidence": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Failure Evidence"
+          },
+          "failure_evidence_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Evidence Rate"
+          },
+          "change_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Change Counts"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardChange"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "trend_rates": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardTrendRate"
+            },
+            "type": "array",
+            "title": "Trend Rates"
           }
         },
         "type": "object",
@@ -4373,7 +4588,25 @@
           "diagnostics_truncated",
           "trend",
           "issues",
-          "recent"
+          "recent",
+          "settled_cases",
+          "excluded_cases",
+          "first_pass_rate",
+          "final_pass_rate",
+          "effective_conclusion_rate",
+          "coverage_total",
+          "coverage_verified",
+          "coverage_rate",
+          "critical_risk_count",
+          "critical_risks",
+          "levels",
+          "modules",
+          "causes",
+          "failure_evidence",
+          "failure_evidence_rate",
+          "change_counts",
+          "changes",
+          "trend_rates"
         ],
         "title": "Dashboard"
       },
@@ -4416,6 +4649,90 @@
           "passed"
         ],
         "title": "DashboardBatch"
+      },
+      "DashboardChange": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Case Id"
+          },
+          "attempt_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Attempt Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          },
+          "previous_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Verdict"
+          },
+          "previous_run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Run Id"
+          },
+          "previous_attempt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Attempt Id"
+          },
+          "environment_verified": {
+            "type": "boolean",
+            "title": "Environment Verified"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "case_id",
+          "attempt_id",
+          "name",
+          "kind",
+          "verdict",
+          "previous_verdict",
+          "previous_run_id",
+          "previous_attempt_id",
+          "environment_verified"
+        ],
+        "title": "DashboardChange"
       },
       "DashboardDay": {
         "properties": {
@@ -4503,6 +4820,241 @@
           "reason"
         ],
         "title": "DashboardIssue"
+      },
+      "DashboardLevel": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "verified": {
+            "type": "integer",
+            "title": "Verified"
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "blocked": {
+            "type": "integer",
+            "title": "Blocked"
+          },
+          "inconclusive": {
+            "type": "integer",
+            "title": "Inconclusive"
+          },
+          "unevaluated": {
+            "type": "integer",
+            "title": "Unevaluated"
+          },
+          "untested": {
+            "type": "integer",
+            "title": "Untested"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "verified",
+          "passed",
+          "failed",
+          "blocked",
+          "inconclusive",
+          "unevaluated",
+          "untested",
+          "level"
+        ],
+        "title": "DashboardLevel"
+      },
+      "DashboardModule": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "verified": {
+            "type": "integer",
+            "title": "Verified"
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "blocked": {
+            "type": "integer",
+            "title": "Blocked"
+          },
+          "inconclusive": {
+            "type": "integer",
+            "title": "Inconclusive"
+          },
+          "unevaluated": {
+            "type": "integer",
+            "title": "Unevaluated"
+          },
+          "untested": {
+            "type": "integer",
+            "title": "Untested"
+          },
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          },
+          "module_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Id"
+          },
+          "app_name": {
+            "type": "string",
+            "title": "App Name"
+          },
+          "module_name": {
+            "type": "string",
+            "title": "Module Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "verified",
+          "passed",
+          "failed",
+          "blocked",
+          "inconclusive",
+          "unevaluated",
+          "untested",
+          "app_id",
+          "module_id",
+          "app_name",
+          "module_name"
+        ],
+        "title": "DashboardModule"
+      },
+      "DashboardRisk": {
+        "properties": {
+          "case_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Case Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "case_id",
+          "name",
+          "level",
+          "verdict",
+          "run_id",
+          "attempt_id"
+        ],
+        "title": "DashboardRisk"
+      },
+      "DashboardTrendRate": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "settled": {
+            "type": "integer",
+            "title": "Settled"
+          },
+          "first_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Pass Rate"
+          },
+          "final_pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Pass Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "settled",
+          "first_pass_rate",
+          "final_pass_rate"
+        ],
+        "title": "DashboardTrendRate"
       },
       "DeviceDiagnostics": {
         "properties": {

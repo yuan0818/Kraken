@@ -1480,6 +1480,48 @@ export interface components {
             issues: components["schemas"]["DashboardIssue"][];
             /** Recent */
             recent: components["schemas"]["DashboardBatch"][];
+            /** Settled Cases */
+            settled_cases: number;
+            /** Excluded Cases */
+            excluded_cases: number;
+            /** First Pass Rate */
+            first_pass_rate: number | null;
+            /** Final Pass Rate */
+            final_pass_rate: number | null;
+            /** Effective Conclusion Rate */
+            effective_conclusion_rate: number | null;
+            /** Coverage Total */
+            coverage_total: number;
+            /** Coverage Verified */
+            coverage_verified: number;
+            /** Coverage Rate */
+            coverage_rate: number | null;
+            /** Critical Risk Count */
+            critical_risk_count: number | null;
+            /** Critical Risks */
+            critical_risks: components["schemas"]["DashboardRisk"][];
+            /** Levels */
+            levels: components["schemas"]["DashboardLevel"][];
+            /** Modules */
+            modules: components["schemas"]["DashboardModule"][];
+            /** Causes */
+            causes: {
+                [key: string]: number;
+            };
+            /** Failure Evidence */
+            failure_evidence: {
+                [key: string]: number;
+            };
+            /** Failure Evidence Rate */
+            failure_evidence_rate: number | null;
+            /** Change Counts */
+            change_counts: {
+                [key: string]: number;
+            };
+            /** Changes */
+            changes: components["schemas"]["DashboardChange"][];
+            /** Trend Rates */
+            trend_rates: components["schemas"]["DashboardTrendRate"][];
         };
         /** DashboardBatch */
         DashboardBatch: {
@@ -1501,6 +1543,38 @@ export interface components {
             total: number;
             /** Passed */
             passed: number;
+        };
+        /** DashboardChange */
+        DashboardChange: {
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Verdict */
+            verdict: string;
+            /** Previous Verdict */
+            previous_verdict: string | null;
+            /** Previous Run Id */
+            previous_run_id: string | null;
+            /** Previous Attempt Id */
+            previous_attempt_id: string | null;
+            /** Environment Verified */
+            environment_verified: boolean;
         };
         /** DashboardDay */
         DashboardDay: {
@@ -1544,6 +1618,86 @@ export interface components {
             verdict: string;
             /** Reason */
             reason: string;
+        };
+        /** DashboardLevel */
+        DashboardLevel: {
+            /** Total */
+            total: number;
+            /** Verified */
+            verified: number;
+            /** Passed */
+            passed: number;
+            /** Failed */
+            failed: number;
+            /** Blocked */
+            blocked: number;
+            /** Inconclusive */
+            inconclusive: number;
+            /** Unevaluated */
+            unevaluated: number;
+            /** Untested */
+            untested: number;
+            /** Level */
+            level: string;
+        };
+        /** DashboardModule */
+        DashboardModule: {
+            /** Total */
+            total: number;
+            /** Verified */
+            verified: number;
+            /** Passed */
+            passed: number;
+            /** Failed */
+            failed: number;
+            /** Blocked */
+            blocked: number;
+            /** Inconclusive */
+            inconclusive: number;
+            /** Unevaluated */
+            unevaluated: number;
+            /** Untested */
+            untested: number;
+            /** App Id */
+            app_id: string | null;
+            /** Module Id */
+            module_id: string | null;
+            /** App Name */
+            app_name: string;
+            /** Module Name */
+            module_name: string;
+        };
+        /** DashboardRisk */
+        DashboardRisk: {
+            /**
+             * Case Id
+             * Format: uuid
+             */
+            case_id: string;
+            /** Name */
+            name: string;
+            /** Level */
+            level: string;
+            /** Verdict */
+            verdict: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Attempt Id */
+            attempt_id: string | null;
+        };
+        /** DashboardTrendRate */
+        DashboardTrendRate: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Settled */
+            settled: number;
+            /** First Pass Rate */
+            first_pass_rate: number | null;
+            /** Final Pass Rate */
+            final_pass_rate: number | null;
         };
         /** DeviceDiagnostics */
         DeviceDiagnostics: {
@@ -3643,6 +3797,10 @@ export interface operations {
     dashboard_summary_api_dashboard_get: {
         parameters: {
             query?: {
+                app_id?: string | null;
+                module_id?: string | null;
+                device_platform?: ("android" | "ios" | "browser") | null;
+                level?: ("P0" | "P1" | "P2" | "P3") | null;
                 days?: number;
                 mode?: "physical" | "simulation" | "all";
                 task_id?: string | null;

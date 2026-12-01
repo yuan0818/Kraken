@@ -337,13 +337,26 @@ def execute_task(task_id: UUID, body: TriggerTask, who=Depends(subject)):
 
 @app.get("/api/dashboard", response_model=Dashboard)
 def dashboard_summary(
+    app_id: UUID | None = None,
+    module_id: UUID | None = None,
+    device_platform: Literal["android", "ios", "browser"] | None = None,
+    level: Literal["P0", "P1", "P2", "P3"] | None = None,
     days: int = Query(7, ge=1, le=90),
     mode: Literal["physical", "simulation", "all"] = "physical",
     task_id: UUID | None = None,
     who=Depends(subject),
 ):
     with db.engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
-        return dashboard.read(conn, days, mode, task_id)
+        return dashboard.read(
+            conn,
+            days,
+            mode,
+            task_id,
+            app_id=app_id,
+            module_id=module_id,
+            device_platform=device_platform,
+            level=level,
+        )
 
 
 @app.get("/api/executions", response_model=list[ExecutionBatch])

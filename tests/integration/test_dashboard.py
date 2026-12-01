@@ -96,7 +96,7 @@ def test_dashboard_full_history_latest_verdict_and_filters(database):
             "inconclusive": 0,
             "not_evaluated": 1,
         }
-        assert result["evaluated"] == 107 and result["pass_rate"] == 99.1
+        assert result["evaluated"] == 106 and result["pass_rate"] == 100
         assert result["first_pass"] == 105 and result["retried"] == 1
         assert result["attempts"] == 108
         assert (
