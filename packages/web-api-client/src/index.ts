@@ -134,6 +134,8 @@ export const api = {
   overview: () => request<Overview>("/overview"),
   createCase: (name: string, code?: string) =>
     request<{ id: string }>("/cases", "POST", { name, code }),
+  moveCases: (body: components["schemas"]["CaseOrganization"]) =>
+    request<{ moved: number }>("/cases/organization", "PUT", body),
   searchCases: (query: string, signal?: AbortSignal) =>
     request<CaseSearchPage>(`/cases?${query}`, "GET", undefined, signal),
   createCatalog: (body: CatalogCreate) =>

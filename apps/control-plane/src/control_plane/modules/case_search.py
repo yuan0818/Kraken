@@ -12,6 +12,9 @@ def search(
     code=None,
     purpose=None,
     target=None,
+    device_platform=None,
+    include_descendants=True,
+    unclassified=False,
     module_id=None,
     app_id=None,
     level=None,
@@ -33,17 +36,32 @@ def search(
             )
     for field, value in {
         "target": target,
-        "module_id": module_id,
-        "app_id": app_id,
+        "device_platform": device_platform,
         "level": level,
         "status": status,
     }.items():
         if value:
             expression = f"v.content->>'{field}'"
+            if field == "device_platform":
+                expression = "coalesce(v.content->>'device_platform',CASE WHEN v.content->>'target'='ios_os' THEN 'ios' ELSE 'android' END)"
             if field in {"level", "status"}:
                 expression = f"coalesce({expression},'{'P2' if field == 'level' else 'active'}')"
             clauses.append(f"{expression} = :{field}")
             params[field] = str(value)
+    if app_id:
+        clauses.append("c.app_id=:app_id")
+        params["app_id"] = app_id
+    if unclassified:
+        clauses.append("c.module_id IS NULL")
+    elif module_id:
+        params["module_id"] = module_id
+        if include_descendants:
+            clauses.append("""c.module_id IN (WITH RECURSIVE tree AS (
+                SELECT id FROM catalog_entries WHERE id=:module_id
+                UNION ALL SELECT e.id FROM catalog_entries e JOIN tree t ON e.parent_id=t.id)
+                SELECT id FROM tree)""")
+        else:
+            clauses.append("c.module_id=:module_id")
     for field, value in {
         "android_version_ids": android_version_id,
         "app_version_ids": app_version_id,

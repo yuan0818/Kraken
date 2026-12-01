@@ -40,9 +40,12 @@ class Verdict(StrEnum):
 
 
 class CaseContent(WireModel):
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3] = 1
     title: str = Field(min_length=1, max_length=200)
-    target: Literal["app", "android_os"]
+    target: Literal["app", "android_os", "ios_os"] = "app"
+    device_platform: Literal["android", "ios", "browser"] = "android"
+    ios_version_ids: list[UUID] = Field(default_factory=list, max_length=100)
+    browser_engines: list[Literal["chromium", "firefox", "webkit"]] = Field(default_factory=list)
     steps: list[str] = Field(min_length=1, max_length=200)
     assertions: list[str] = Field(min_length=1, max_length=200)
     steps_markdown: str | None = Field(default=None, min_length=1, max_length=64000)
@@ -86,10 +89,33 @@ class CaseContent(WireModel):
 
     @model_validator(mode="after")
     def valid_metadata(self):
+        if self.schema_version == 3:
+            self.target = "app"
+            if not self.app_id or not self.purpose.strip():
+                raise ValueError("请选择所属应用并填写测试目的")
+            if self.device_platform != "android" and (
+                self.android_version_ids or self.chip_platform_ids
+            ):
+                raise ValueError("仅 Android 用例可设置 Android 版本与芯片平台")
+            if self.device_platform != "ios" and self.ios_version_ids:
+                raise ValueError("仅 iOS 用例可设置 iOS 版本")
+            if self.device_platform != "browser" and self.browser_engines:
+                raise ValueError("仅浏览器用例可设置浏览器种类")
+            if self.device_platform == "browser" and self.device_model_ids:
+                raise ValueError("浏览器用例不能设置手机机型")
+            return self
+        if self.device_platform == "browser":
+            raise ValueError("浏览器用例请使用新版应用用例格式")
+        if self.target == "ios_os":
+            self.device_platform = "ios"
+        if self.device_platform == "ios" and (
+            self.target == "android_os" or self.android_version_ids or self.chip_platform_ids
+        ):
+            raise ValueError("iOS 用例不能设置 Android OS、Android 版本或芯片平台")
         if self.target == "app" and (self.chip_platform_ids or self.android_version_ids):
             raise ValueError("App 用例不适用 Android 版本或芯片平台")
-        if self.target == "android_os" and (self.app_id or self.app_version_ids):
-            raise ValueError("Android OS 用例不能关联 App")
+        if self.target != "app" and (self.app_id or self.app_version_ids):
+            raise ValueError("OS 用例不能关联 App")
         if self.schema_version == 2:
             if not self.purpose.strip() or not self.module_id:
                 raise ValueError("请填写测试目的并选择模块")
@@ -111,6 +137,8 @@ class CreateCase(WireModel):
 
 
 CatalogKind = Literal[
+    "module",
+    "ios_version",
     "system_module",
     "app_module",
     "app_version",
@@ -122,6 +150,8 @@ CatalogKind = Literal[
 
 
 class CatalogWrite(WireModel):
+    parent_id: UUID | None = None
+    position: int = Field(default=0, ge=0)
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
     enabled: bool = True
@@ -136,13 +166,27 @@ class CatalogWrite(WireModel):
 
 class CatalogCreate(CatalogWrite):
     kind: CatalogKind
+    app_id: UUID | None = None
     parent_id: UUID | None = None
 
     @model_validator(mode="after")
     def valid_parent(self):
+        if self.kind == "module":
+            if not self.app_id:
+                raise ValueError("模块需要指定所属应用")
+            return self
+        if self.app_id:
+            raise ValueError("只有模块需要 app_id")
         if (self.kind in {"app_module", "app_version"}) != (self.parent_id is not None):
             raise ValueError("App 模块和 App 版本需要指定所属 App")
         return self
+
+
+class CaseOrganization(WireModel):
+    case_ids: list[UUID] = Field(min_length=1, max_length=500)
+    app_id: UUID
+    module_id: UUID | None = None
+    expected_revisions: dict[str, int] = Field(default_factory=dict)
 
 
 class StableSelection(WireModel):
@@ -182,12 +226,80 @@ class AdbObservation(WireModel):
         return value
 
 
+class IOSObservation(WireModel):
+    node_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,80}$")
+    serial: str = Field(pattern=r"^[A-Za-z0-9-]{8,80}$")
+    state: Literal["ready", "absent", "unpaired", "locked", "unavailable", "probe_error"]
+    model: str | None = Field(default=None, max_length=200)
+    os_version: str | None = Field(default=None, max_length=80)
+    automation_state: Literal["ready", "unavailable"] = "unavailable"
+    artemis_state: Literal["ready", "busy", "unavailable"] = "unavailable"
+    reason: str = Field(default="", max_length=500)
+    capabilities: list[
+        Literal["screenshot", "mjpeg", "tap", "swipe", "text", "home", "app", "source"]
+    ] = Field(default_factory=list)
+
+
 class ExecutionModelRef(WireModel):
     config_id: UUID
     revision: int = Field(ge=1)
 
 
+class BrowserExecution(WireModel):
+    url: str = Field(min_length=1, max_length=2048)
+    engine: Literal["chromium", "firefox", "webkit"] = "chromium"
+    width: int = Field(default=1440, ge=320, le=3840)
+    height: int = Field(default=900, ge=240, le=2160)
+
+    @field_validator("url")
+    @classmethod
+    def valid_url(cls, value):
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            raise ValueError("请填写不含账号密码的 HTTP(S) 地址")
+        return value
+
+
+class BrowserLaunch(BrowserExecution):
+    # Set by the scheduler from the allocated slot, never by task configuration.
+    headless: bool = True
+
+
+class BrowserObservation(WireModel):
+    node_id: str = Field(min_length=1, max_length=128)
+    slots: list[str] = Field(min_length=1, max_length=60)
+    engines: list[Literal["chromium", "firefox", "webkit"]] = Field(default_factory=list)
+    unavailable_slots: list[str] = Field(default_factory=list)
+    headed_slots: list[str] = Field(default_factory=list)
+    busy_slots: list[str] = Field(default_factory=list)
+    ready: bool = False
+    reason: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def valid_slots(self):
+        if len(set(self.slots)) != len(self.slots) or any(
+            not s.startswith("browser-") or len(s) > 128 for s in self.slots
+        ):
+            raise ValueError("Browser slot IDs must be unique and start with browser-")
+        if not set(self.unavailable_slots) <= set(self.slots):
+            raise ValueError("Unknown unavailable slot")
+        if not set(self.headed_slots) <= set(self.slots):
+            raise ValueError("Unknown headed slot")
+        if not set(self.busy_slots) <= set(self.slots):
+            raise ValueError("Unknown busy slot")
+        return self
+
+
 class Command(WireModel):
+    browser: BrowserLaunch | None = None
+    device_platform: Literal["android", "ios", "browser"] = "android"
     quality_tools: list[Literal["visual", "audio"]] = Field(default_factory=list, max_length=2)
     protocol_version: Literal[1] = 1
     command_id: UUID

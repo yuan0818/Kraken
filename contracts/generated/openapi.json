@@ -433,6 +433,47 @@
             }
           },
           {
+            "name": "device_platform",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "android",
+                    "ios",
+                    "browser"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Device Platform"
+            }
+          },
+          {
+            "name": "include_descendants",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Include Descendants"
+            }
+          },
+          {
+            "name": "unclassified",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unclassified"
+            }
+          },
+          {
             "name": "module_id",
             "in": "query",
             "required": false,
@@ -601,6 +642,42 @@
         },
         "responses": {
           "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cases/organization": {
+      "put": {
+        "summary": "Move Cases",
+        "operationId": "move_cases_api_cases_organization_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseOrganization"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -2129,6 +2206,42 @@
         }
       }
     },
+    "/api/nodes/host-inventory": {
+      "post": {
+        "summary": "Observe Host",
+        "operationId": "observe_host_api_nodes_host_inventory_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostInventory"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/nodes/adb-inventory": {
       "post": {
         "summary": "Observe Device",
@@ -2138,6 +2251,78 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AdbObservation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/nodes/browser-inventory": {
+      "post": {
+        "summary": "Observe Browser Slots",
+        "operationId": "observe_browser_slots_api_nodes_browser_inventory_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserObservation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/nodes/ios-inventory": {
+      "post": {
+        "summary": "Observe Ios Device",
+        "operationId": "observe_ios_device_api_nodes_ios_inventory_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IOSObservation"
               }
             }
           },
@@ -3230,13 +3415,124 @@
         ],
         "title": "BatchReport"
       },
+      "BrowserExecution": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "chromium",
+              "firefox",
+              "webkit"
+            ],
+            "title": "Engine",
+            "default": "chromium"
+          },
+          "width": {
+            "type": "integer",
+            "maximum": 3840.0,
+            "minimum": 320.0,
+            "title": "Width",
+            "default": 1440
+          },
+          "height": {
+            "type": "integer",
+            "maximum": 2160.0,
+            "minimum": 240.0,
+            "title": "Height",
+            "default": 900
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "BrowserExecution"
+      },
+      "BrowserObservation": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node Id"
+          },
+          "slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Slots"
+          },
+          "engines": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "chromium",
+                "firefox",
+                "webkit"
+              ]
+            },
+            "type": "array",
+            "title": "Engines"
+          },
+          "unavailable_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unavailable Slots"
+          },
+          "headed_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Headed Slots"
+          },
+          "busy_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Busy Slots"
+          },
+          "ready": {
+            "type": "boolean",
+            "title": "Ready",
+            "default": false
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "node_id",
+          "slots"
+        ],
+        "title": "BrowserObservation"
+      },
       "CaseContent": {
         "properties": {
           "schema_version": {
             "type": "integer",
             "enum": [
               1,
-              2
+              2,
+              3
             ],
             "title": "Schema Version",
             "default": 1
@@ -3251,9 +3547,42 @@
             "type": "string",
             "enum": [
               "app",
-              "android_os"
+              "android_os",
+              "ios_os"
             ],
-            "title": "Target"
+            "title": "Target",
+            "default": "app"
+          },
+          "device_platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios",
+              "browser"
+            ],
+            "title": "Device Platform",
+            "default": "android"
+          },
+          "ios_version_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Ios Version Ids"
+          },
+          "browser_engines": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "chromium",
+                "firefox",
+                "webkit"
+              ]
+            },
+            "type": "array",
+            "title": "Browser Engines"
           },
           "steps": {
             "items": {
@@ -3419,7 +3748,6 @@
         "type": "object",
         "required": [
           "title",
-          "target",
           "steps",
           "assertions"
         ],
@@ -3427,6 +3755,28 @@
       },
       "CaseListRecord": {
         "properties": {
+          "app_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "App Id"
+          },
+          "module_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Id"
+          },
+          "organization_revision": {
+            "type": "integer",
+            "title": "Organization Revision",
+            "default": 1
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -3493,6 +3843,7 @@
         },
         "type": "object",
         "required": [
+          "app_id",
           "id",
           "code",
           "name",
@@ -3504,8 +3855,75 @@
         ],
         "title": "CaseListRecord"
       },
+      "CaseOrganization": {
+        "properties": {
+          "case_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Case Ids"
+          },
+          "app_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "App Id"
+          },
+          "module_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Id"
+          },
+          "expected_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Expected Revisions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "case_ids",
+          "app_id"
+        ],
+        "title": "CaseOrganization"
+      },
       "CaseRecord": {
         "properties": {
+          "app_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "App Id"
+          },
+          "module_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Id"
+          },
+          "organization_revision": {
+            "type": "integer",
+            "title": "Organization Revision",
+            "default": 1
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -3534,6 +3952,7 @@
         },
         "type": "object",
         "required": [
+          "app_id",
           "id",
           "code",
           "name",
@@ -3574,6 +3993,24 @@
       },
       "CatalogCreate": {
         "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Position",
+            "default": 0
+          },
           "name": {
             "type": "string",
             "maxLength": 120,
@@ -3594,6 +4031,8 @@
           "kind": {
             "type": "string",
             "enum": [
+              "module",
+              "ios_version",
               "system_module",
               "app_module",
               "app_version",
@@ -3604,7 +4043,7 @@
             ],
             "title": "Kind"
           },
-          "parent_id": {
+          "app_id": {
             "anyOf": [
               {
                 "type": "string",
@@ -3614,7 +4053,7 @@
                 "type": "null"
               }
             ],
-            "title": "Parent Id"
+            "title": "App Id"
           }
         },
         "additionalProperties": false,
@@ -3627,6 +4066,23 @@
       },
       "CatalogRecord": {
         "properties": {
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position",
+            "default": 0
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -3635,6 +4091,8 @@
           "kind": {
             "type": "string",
             "enum": [
+              "module",
+              "ios_version",
               "system_module",
               "app_module",
               "app_version",
@@ -3688,6 +4146,24 @@
       },
       "CatalogWrite": {
         "properties": {
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Position",
+            "default": 0
+          },
           "name": {
             "type": "string",
             "maxLength": 120,
@@ -4137,6 +4613,79 @@
       },
       "DeviceRecord": {
         "properties": {
+          "browser_headless": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Headless"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "default": "android"
+          },
+          "transport_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport State"
+          },
+          "device_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Model"
+          },
+          "os_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Version"
+          },
+          "automation_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automation State"
+          },
+          "observation_reason": {
+            "type": "string",
+            "title": "Observation Reason",
+            "default": ""
+          },
+          "device_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Device Capabilities",
+            "default": []
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -4355,6 +4904,15 @@
       },
       "ExecutionReport": {
         "properties": {
+          "browser_diagnostics": {
+            "items": {
+              "type": "string",
+              "maxLength": 1200
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Browser Diagnostics"
+          },
           "quality_checks": {
             "items": {
               "$ref": "#/components/schemas/QualityCheck"
@@ -4585,6 +5143,136 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HostInventory": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Node Id"
+          },
+          "platforms": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "android",
+                "ios",
+                "browser"
+              ]
+            },
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Platforms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "platforms"
+        ],
+        "title": "HostInventory"
+      },
+      "IOSObservation": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+            "title": "Node Id"
+          },
+          "serial": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{8,80}$",
+            "title": "Serial"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "absent",
+              "unpaired",
+              "locked",
+              "unavailable",
+              "probe_error"
+            ],
+            "title": "State"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "os_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Version"
+          },
+          "automation_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "unavailable"
+            ],
+            "title": "Automation State",
+            "default": "unavailable"
+          },
+          "artemis_state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "busy",
+              "unavailable"
+            ],
+            "title": "Artemis State",
+            "default": "unavailable"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Reason",
+            "default": ""
+          },
+          "capabilities": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "screenshot",
+                "mjpeg",
+                "tap",
+                "swipe",
+                "text",
+                "home",
+                "app",
+                "source"
+              ]
+            },
+            "type": "array",
+            "title": "Capabilities"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "node_id",
+          "serial",
+          "state"
+        ],
+        "title": "IOSObservation"
+      },
       "ImportAcceptance": {
         "properties": {
           "rows": {
@@ -4716,6 +5404,8 @@
                 "code",
                 "name",
                 "target",
+                "device_platform",
+                "ios_versions",
                 "module",
                 "app",
                 "purpose",
@@ -4734,6 +5424,28 @@
             },
             "type": "object",
             "title": "Mapping"
+          },
+          "default_app_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default App Id"
+          },
+          "default_platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios",
+              "browser"
+            ],
+            "title": "Default Platform",
+            "default": "android"
           },
           "default_target": {
             "type": "string",
@@ -5431,6 +6143,19 @@
       },
       "NodeRecord": {
         "properties": {
+          "platforms": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "android",
+                "ios",
+                "browser"
+              ]
+            },
+            "type": "array",
+            "title": "Platforms",
+            "default": []
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -5936,9 +6661,22 @@
               "swipe",
               "text",
               "key",
-              "shell"
+              "shell",
+              "device_command"
             ],
             "title": "Kind"
+          },
+          "viewport": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewport"
           },
           "command": {
             "type": "string",
@@ -6445,6 +7183,48 @@
       },
       "TaskCase": {
         "properties": {
+          "stable_browser_engines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stable Browser Engines"
+          },
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          },
+          "module_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Id"
+          },
+          "stable_platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stable Platform"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -6504,6 +7284,21 @@
       },
       "TaskConfiguration": {
         "properties": {
+          "auto_assign": {
+            "type": "boolean",
+            "title": "Auto Assign",
+            "default": false
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserExecution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quality_tools": {
             "items": {
               "type": "string",

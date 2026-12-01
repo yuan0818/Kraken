@@ -39,14 +39,23 @@ const fields: {
     required: true,
   },
   { key: "name", label: "用例名称", aliases: ["名称", "name"] },
-  { key: "target", label: "被测对象", aliases: ["类型", "target"] },
+  {
+    key: "device_platform",
+    label: "执行平台",
+    aliases: ["平台", "device_platform"],
+  },
   {
     key: "module",
     label: "模块",
     aliases: ["系统模块", "app模块"],
     required: true,
   },
-  { key: "app", label: "App", aliases: ["应用", "应用名称"] },
+  {
+    key: "ios_versions",
+    label: "iOS 版本",
+    aliases: ["ios_versions", "适用 iOS 版本"],
+  },
+  { key: "app", label: "应用", aliases: ["应用", "应用名称"] },
   { key: "purpose", label: "测试目的", required: true },
   { key: "preconditions", label: "前置条件" },
   {
@@ -66,7 +75,7 @@ const fields: {
     label: "Android 版本",
     aliases: ["适用android版本"],
   },
-  { key: "app_versions", label: "App 版本", aliases: ["适用app版本"] },
+  { key: "app_versions", label: "应用版本", aliases: ["适用app版本"] },
   { key: "device_models", label: "适用机型", aliases: ["机型"] },
   { key: "chip_platforms", label: "芯片平台", aliases: ["适用芯片平台"] },
   { key: "level", label: "级别", aliases: ["优先级"] },
@@ -104,12 +113,15 @@ const needsConfirmation = (row: ImportRow) =>
   ["conflict", "link_required"].includes(row.action);
 
 export function ImportsPage() {
-  const { route, busy, refresh } = usePlatform();
+  const { route, busy, refresh, data } = usePlatform();
   const [upload, setUpload] = useState<ImportUpload>();
   const [source, setSource] = useState("");
   const [sheet, setSheet] = useState("");
   const [header, setHeader] = useState(1);
-  const [target, setTarget] = useState<"app" | "android_os">("android_os");
+  const [appId, setAppId] = useState<string>();
+  const [platform, setPlatform] = useState<"android" | "ios" | "browser">(
+    "android",
+  );
   const [mapping, setMapping] = useState<Mapping>({});
   const [batch, setBatch] = useState<ImportBatch>();
   const [history, setHistory] = useState<ImportHistory[]>([]);
@@ -163,7 +175,8 @@ export function ImportsPage() {
         setSheet(config.sheet);
         setHeader(config.header_row ?? 1);
         setMapping(config.mapping);
-        setTarget(config.default_target ?? "android_os");
+        setAppId(config.default_app_id ?? undefined);
+        setPlatform(config.default_platform ?? "android");
         setSelected(
           value.preview
             .filter((r) => r.action !== "invalid" && !needsConfirmation(r))
@@ -208,6 +221,10 @@ export function ImportsPage() {
   };
   const preview = async () => {
     if (!upload) return;
+    if (!appId) {
+      setError("请先选择导入的所属应用");
+      return;
+    }
     setWorking(true);
     setError("");
     try {
@@ -217,7 +234,9 @@ export function ImportsPage() {
         sheet,
         header_row: header,
         mapping,
-        default_target: target,
+        default_target: "app" as const,
+        default_app_id: appId,
+        default_platform: platform,
       };
       const signature = JSON.stringify(config);
       if (request.current?.signature !== signature)
@@ -297,7 +316,8 @@ export function ImportsPage() {
       batch.configuration.source_key !== source.trim() ||
       batch.configuration.sheet !== sheet ||
       batch.configuration.header_row !== header ||
-      batch.configuration.default_target !== target ||
+      batch.configuration.default_app_id !== appId ||
+      batch.configuration.default_platform !== platform ||
       JSON.stringify(
         Object.entries(batch.configuration.mapping as Mapping).sort(),
       ) !== JSON.stringify(Object.entries(mapping).sort()));
@@ -342,7 +362,7 @@ export function ImportsPage() {
               至少包含编号、模块、测试目的、步骤、预期结果。每行对应一个用例，步骤和预期结果在单元格中换行。
             </p>
             <p>
-              模块、App、版本、机型和芯片需先在{" "}
+              模块、应用、版本、机型和芯片需先在{" "}
               <a href="#/catalogs">基础数据</a>{" "}
               中维护，导入时按名称匹配。编号请使用文本格式。
             </p>
@@ -400,18 +420,37 @@ export function ImportsPage() {
                   }}
                 />
               </Form.Item>
-              <Form.Item label="未映射类型时使用">
+              <Form.Item label="所属应用" required>
                 <Select
-                  aria-label="默认被测对象"
-                  value={target}
+                  aria-label="导入所属应用"
+                  value={appId}
+                  onChange={setAppId}
                   disabled={disabled}
-                  onChange={setTarget}
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="请选择应用"
+                  options={(data?.catalogs ?? [])
+                    .filter((c) => c.kind === "application" && c.enabled)
+                    .map((c) => ({ value: c.id, label: c.name }))}
+                />
+              </Form.Item>
+              <Form.Item label="默认执行平台">
+                <Select
+                  aria-label="默认执行平台"
+                  value={platform}
+                  onChange={setPlatform}
+                  disabled={disabled}
                   options={[
-                    { value: "android_os", label: "Android OS" },
-                    { value: "app", label: "App" },
+                    { value: "android", label: "Android" },
+                    { value: "ios", label: "iOS" },
+                    { value: "browser", label: "浏览器" },
                   ]}
                 />
               </Form.Item>
+              <p className="muted">
+                模块列支持完整路径，例如：账号 / 登录 /
+                密码登录。先在应用下建立模块；采纳不会自动切换 Stable。
+              </p>
             </Form>
             <details className="import-sample">
               <summary>查看前 20 行原始内容</summary>
@@ -460,7 +499,7 @@ export function ImportsPage() {
               ))}
             </Form>
             <div className="import-guidance">
-              未映射的可选字段保留平台已有内容；已映射的空单元格会清空该字段。多选名称用换行或分号分隔。App
+              未映射的可选字段保留平台已有内容；已映射的空单元格会清空该字段。多选名称用换行或分号分隔。应用
               使用自身版本，OS 使用 Android
               版本与芯片平台。公式、合并单元格及附件需先整理为文本。
             </div>

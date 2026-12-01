@@ -128,29 +128,31 @@ def swipe_and_hold(serial, start, end, size, duration_ms, hold_ms):
 _bridges = {}
 
 
-def warm_input(serial):
+def warm_input(serial, platform=None):
+    platform = platform or os.getenv("NODE_DEVICE_PLATFORM", "android")
+    key = (serial, platform)
     python = os.getenv("ARTEMIS_PYTHON")
     root = os.getenv("ARTEMIS_ROOT")
     if not python or not root:
         raise RuntimeError("节点尚未配置 执行引擎的共享设备锁")
-    bridge = _bridges.get(serial)
+    bridge = _bridges.get(key)
     if bridge is None or bridge.poll() is not None:
         bridge = subprocess.Popen(
             [python, "-u", str(Path(__file__).resolve()), serial],
-            env={**os.environ, "PYTHONPATH": root},
+            env={**os.environ, "PYTHONPATH": root, "NODE_DEVICE_PLATFORM": platform},
             cwd=root,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
-        _bridges[serial] = bridge
+        _bridges[key] = bridge
     return bridge
 
 
-def perform(serial, payload):
+def perform(serial, payload, platform=None):
     if payload["kind"] == "frame":
-        return execute(serial, payload)
-    bridge = warm_input(serial)
+        return execute(serial, payload, platform=platform)
+    bridge = warm_input(serial, platform=platform)
     try:
         bridge.stdin.write(json.dumps(payload).encode() + b"\n")
         bridge.stdin.flush()
@@ -239,7 +241,16 @@ def shell_command(serial, command):
     return result
 
 
-def execute(serial, payload):
+def execute(serial, payload, platform=None):
+    if (platform or os.getenv("NODE_DEVICE_PLATFORM")) == "ios":
+        from kraken_ios import AppiumDevice
+
+        device = AppiumDevice(serial)
+        try:
+            device.attach()
+            return device.execute(payload)
+        finally:
+            device.close()
     kind = payload["kind"]
     if kind == "shell":
         return shell_command(serial, payload["command"])

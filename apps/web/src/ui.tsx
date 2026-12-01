@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Button, Empty } from "antd";
 import type { Overview, Content } from "@kraken/api-client";
-import { caseStatuses, snapshotLabel } from "./case-model";
+import { caseStatuses, snapshotLabel, platformOptions } from "./case-model";
 import { MarkdownView } from "./case-markdown";
 
 export type Attempt = Overview["attempts"][number];
@@ -295,7 +295,14 @@ export function CaseBody({
     <div className="case-body">
       <div className="content-title">
         <span className="object-label">
-          {content.target === "app" ? "App" : "Android OS"}
+          {
+            platformOptions.find(
+              (p) =>
+                p.value ===
+                (content.device_platform ??
+                  (content.target === "ios_os" ? "ios" : "android")),
+            )?.label
+          }
         </span>
         <h2>{content.title}</h2>
       </div>
@@ -308,7 +315,9 @@ export function CaseBody({
         </div>
         <div>
           <dt>模块</dt>
-          <dd>{label(content.module_id)}</dd>
+          <dd>
+            {content.catalog_snapshot?.module_path ?? label(content.module_id)}
+          </dd>
         </div>
         <div>
           <dt>级别</dt>
@@ -333,32 +342,44 @@ export function CaseBody({
             />
           </dd>
         </div>
-        {content.target === "app" && (
-          <div>
-            <dt>App</dt>
-            <dd>{label(content.app_id)}</dd>
-          </div>
-        )}
         <div>
-          <dt>
-            {content.target === "app" ? "适用 App 版本" : "适用 Android 版本"}
-          </dt>
-          <dd className="tags">
-            {scope(
-              content.target === "app"
-                ? content.app_version_ids
-                : content.android_version_ids,
-            )}
+          <dt>应用</dt>
+          <dd>
+            {content.catalog_snapshot?.application_name ??
+              label(content.app_id)}
           </dd>
         </div>
         <div>
-          <dt>适用机型</dt>
-          <dd className="tags">{scope(content.device_model_ids)}</dd>
+          <dt>适用应用版本</dt>
+          <dd className="tags">{scope(content.app_version_ids)}</dd>
         </div>
-        {content.target === "android_os" && (
+        {(content.device_platform ?? "android") === "android" && (
+          <>
+            <div>
+              <dt>适用 Android 版本</dt>
+              <dd className="tags">{scope(content.android_version_ids)}</dd>
+            </div>
+            <div>
+              <dt>适用芯片平台</dt>
+              <dd className="tags">{scope(content.chip_platform_ids)}</dd>
+            </div>
+          </>
+        )}
+        {content.device_platform === "ios" && (
           <div>
-            <dt>适用芯片平台</dt>
-            <dd className="tags">{scope(content.chip_platform_ids)}</dd>
+            <dt>适用 iOS 版本</dt>
+            <dd className="tags">{scope(content.ios_version_ids)}</dd>
+          </div>
+        )}
+        {content.device_platform !== "browser" ? (
+          <div>
+            <dt>适用机型</dt>
+            <dd className="tags">{scope(content.device_model_ids)}</dd>
+          </div>
+        ) : (
+          <div>
+            <dt>适用浏览器</dt>
+            <dd>{content.browser_engines?.join("、") || "不限"}</dd>
           </div>
         )}
       </dl>
@@ -447,6 +468,43 @@ export function deviceStatus(device: Device, nodes: Node[]) {
   if (device.remote_held) return { state: "running", label: "远控占用" };
   if (device.quarantined) return { state: "needs_recovery", label: "已隔离" };
   if (device.attempt_id) return { state: "running", label: "测试占用" };
+  if (device.platform === "browser") {
+    if (
+      !online(nodes.find((n) => n.id === device.node_id)) ||
+      !device.observed_at ||
+      Date.now() - Date.parse(device.observed_at) >= 15000
+    )
+      return { state: "offline", label: "浏览器节点离线" };
+    return device.artemis_state === "ready"
+      ? { state: "available", label: device.browser_headless === false ? "可调度 · 有界面浏览器" : "可调度 · 无头浏览器" }
+      : device.artemis_state === "busy"
+        ? { state: "running", label: "浏览器槽位占用" }
+        : { state: "offline", label: "浏览器未就绪" };
+  }
+  if (device.platform === "ios") {
+    if (
+      !online(nodes.find((n) => n.id === device.node_id)) ||
+      !device.observed_at ||
+      Date.now() - Date.parse(device.observed_at) >= 15000
+    )
+      return { state: "offline", label: "采集已中断" };
+    if (
+      device.transport_state === "ready" &&
+      device.automation_state === "ready"
+    )
+      return device.artemis_state === "ready"
+        ? { state: "available", label: "可调度 · iOS" }
+        : device.artemis_state === "busy"
+          ? { state: "running", label: "执行引擎占用" }
+          : { state: "observed", label: "在线 · 可远控" };
+    return {
+      state: "offline",
+      label:
+        device.transport_state === "locked"
+          ? "请解锁 iPhone"
+          : "iOS 自动化未就绪",
+    };
+  }
   if (device.adb_state) {
     if (
       !online(nodes.find((n) => n.id === device.node_id)) ||

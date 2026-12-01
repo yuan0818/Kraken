@@ -5,7 +5,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
 
-from platform_contracts.models import CaseContent, DeviceDiagnostics, Verdict, WireModel
+from platform_contracts.models import (
+    BrowserExecution,
+    CaseContent,
+    DeviceDiagnostics,
+    Verdict,
+    WireModel,
+)
 
 
 class TaskSchedule(WireModel):
@@ -36,6 +42,17 @@ class TaskSchedule(WireModel):
 
 
 class TaskConfiguration(WireModel):
+    auto_assign: bool = False
+    browser: BrowserExecution | None = None
+
+    @model_validator(mode="after")
+    def valid_browser(self):
+        if self.auto_assign and (self.target_device_id or self.browser):
+            raise ValueError("自动分配移动设备不能同时指定设备或浏览器配置")
+        if self.browser and (self.target_device_id or self.quality_tools):
+            raise ValueError("浏览器执行不能同时选择手机或移动设备效果采集工具")
+        return self
+
     quality_tools: list[Literal["visual", "audio"]] = Field(default_factory=list, max_length=2)
     target_device_id: UUID | None = None
     model_config_id: UUID | None = None
@@ -99,6 +116,10 @@ class TaskPage(WireModel):
 
 
 class TaskCase(WireModel):
+    stable_browser_engines: list[str] = Field(default_factory=list)
+    app_id: UUID | None = None
+    module_id: UUID | None = None
+    stable_platform: str | None = None
     id: UUID
     code: str
     name: str

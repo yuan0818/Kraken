@@ -176,6 +176,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cases/organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Move Cases */
+        put: operations["move_cases_api_cases_organization_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cases/{case_id}/stable": {
         parameters: {
             query?: never;
@@ -690,6 +707,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/nodes/host-inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Observe Host */
+        post: operations["observe_host_api_nodes_host_inventory_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nodes/adb-inventory": {
         parameters: {
             query?: never;
@@ -701,6 +735,40 @@ export interface paths {
         put?: never;
         /** Observe Device */
         post: operations["observe_device_api_nodes_adb_inventory_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nodes/browser-inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Observe Browser Slots */
+        post: operations["observe_browser_slots_api_nodes_browser_inventory_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nodes/ios-inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Observe Ios Device */
+        post: operations["observe_ios_device_api_nodes_ios_inventory_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1045,6 +1113,52 @@ export interface components {
             /** Cases */
             cases: components["schemas"]["ReportCase"][];
         };
+        /** BrowserExecution */
+        BrowserExecution: {
+            /** Url */
+            url: string;
+            /**
+             * Engine
+             * @default chromium
+             * @enum {string}
+             */
+            engine: "chromium" | "firefox" | "webkit";
+            /**
+             * Width
+             * @default 1440
+             */
+            width: number;
+            /**
+             * Height
+             * @default 900
+             */
+            height: number;
+        };
+        /** BrowserObservation */
+        BrowserObservation: {
+            /** Node Id */
+            node_id: string;
+            /** Slots */
+            slots: string[];
+            /** Engines */
+            engines?: ("chromium" | "firefox" | "webkit")[];
+            /** Unavailable Slots */
+            unavailable_slots?: string[];
+            /** Headed Slots */
+            headed_slots?: string[];
+            /** Busy Slots */
+            busy_slots?: string[];
+            /**
+             * Ready
+             * @default false
+             */
+            ready: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** CaseContent */
         CaseContent: {
             /**
@@ -1052,14 +1166,25 @@ export interface components {
              * @default 1
              * @enum {integer}
              */
-            schema_version: 1 | 2;
+            schema_version: 1 | 2 | 3;
             /** Title */
             title: string;
             /**
              * Target
+             * @default app
              * @enum {string}
              */
-            target: "app" | "android_os";
+            target: "app" | "android_os" | "ios_os";
+            /**
+             * Device Platform
+             * @default android
+             * @enum {string}
+             */
+            device_platform: "android" | "ios" | "browser";
+            /** Ios Version Ids */
+            ios_version_ids?: string[];
+            /** Browser Engines */
+            browser_engines?: ("chromium" | "firefox" | "webkit")[];
             /** Steps */
             steps: string[];
             /** Assertions */
@@ -1114,6 +1239,18 @@ export interface components {
         /** CaseListRecord */
         CaseListRecord: {
             /**
+             * App Id
+             * Format: uuid
+             */
+            app_id: string;
+            /** Module Id */
+            module_id?: string | null;
+            /**
+             * Organization Revision
+             * @default 1
+             */
+            organization_revision: number;
+            /**
              * Id
              * Format: uuid
              */
@@ -1132,8 +1269,36 @@ export interface components {
             /** Updated At */
             updated_at: string | null;
         };
+        /** CaseOrganization */
+        CaseOrganization: {
+            /** Case Ids */
+            case_ids: string[];
+            /**
+             * App Id
+             * Format: uuid
+             */
+            app_id: string;
+            /** Module Id */
+            module_id?: string | null;
+            /** Expected Revisions */
+            expected_revisions?: {
+                [key: string]: number;
+            };
+        };
         /** CaseRecord */
         CaseRecord: {
+            /**
+             * App Id
+             * Format: uuid
+             */
+            app_id: string;
+            /** Module Id */
+            module_id?: string | null;
+            /**
+             * Organization Revision
+             * @default 1
+             */
+            organization_revision: number;
             /**
              * Id
              * Format: uuid
@@ -1159,6 +1324,13 @@ export interface components {
         };
         /** CatalogCreate */
         CatalogCreate: {
+            /** Parent Id */
+            parent_id?: string | null;
+            /**
+             * Position
+             * @default 0
+             */
+            position: number;
             /** Name */
             name: string;
             /**
@@ -1175,12 +1347,19 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "system_module" | "app_module" | "app_version" | "application" | "android_version" | "device_model" | "chip_platform";
-            /** Parent Id */
-            parent_id?: string | null;
+            kind: "module" | "ios_version" | "system_module" | "app_module" | "app_version" | "application" | "android_version" | "device_model" | "chip_platform";
+            /** App Id */
+            app_id?: string | null;
         };
         /** CatalogRecord */
         CatalogRecord: {
+            /** App Id */
+            app_id?: string | null;
+            /**
+             * Position
+             * @default 0
+             */
+            position: number;
             /**
              * Id
              * Format: uuid
@@ -1190,7 +1369,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "system_module" | "app_module" | "app_version" | "application" | "android_version" | "device_model" | "chip_platform";
+            kind: "module" | "ios_version" | "system_module" | "app_module" | "app_version" | "application" | "android_version" | "device_model" | "chip_platform";
             /** Name */
             name: string;
             /** Description */
@@ -1207,6 +1386,13 @@ export interface components {
         };
         /** CatalogWrite */
         CatalogWrite: {
+            /** Parent Id */
+            parent_id?: string | null;
+            /**
+             * Position
+             * @default 0
+             */
+            position: number;
             /** Name */
             name: string;
             /**
@@ -1411,6 +1597,31 @@ export interface components {
         };
         /** DeviceRecord */
         DeviceRecord: {
+            /** Browser Headless */
+            browser_headless?: boolean | null;
+            /**
+             * Platform
+             * @default android
+             */
+            platform: string;
+            /** Transport State */
+            transport_state?: string | null;
+            /** Device Model */
+            device_model?: string | null;
+            /** Os Version */
+            os_version?: string | null;
+            /** Automation State */
+            automation_state?: string | null;
+            /**
+             * Observation Reason
+             * @default
+             */
+            observation_reason: string;
+            /**
+             * Device Capabilities
+             * @default []
+             */
+            device_capabilities: string[];
             /**
              * Id
              * Format: uuid
@@ -1481,6 +1692,8 @@ export interface components {
         };
         /** ExecutionReport */
         ExecutionReport: {
+            /** Browser Diagnostics */
+            browser_diagnostics?: string[];
             /** Quality Checks */
             quality_checks?: components["schemas"]["QualityCheck"][];
             /** Quality Version */
@@ -1564,6 +1777,48 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HostInventory */
+        HostInventory: {
+            /** Node Id */
+            node_id: string;
+            /** Platforms */
+            platforms: ("android" | "ios" | "browser")[];
+        };
+        /** IOSObservation */
+        IOSObservation: {
+            /** Node Id */
+            node_id: string;
+            /** Serial */
+            serial: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "absent" | "unpaired" | "locked" | "unavailable" | "probe_error";
+            /** Model */
+            model?: string | null;
+            /** Os Version */
+            os_version?: string | null;
+            /**
+             * Automation State
+             * @default unavailable
+             * @enum {string}
+             */
+            automation_state: "ready" | "unavailable";
+            /**
+             * Artemis State
+             * @default unavailable
+             * @enum {string}
+             */
+            artemis_state: "ready" | "busy" | "unavailable";
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Capabilities */
+            capabilities?: ("screenshot" | "mjpeg" | "tap" | "swipe" | "text" | "home" | "app" | "source")[];
+        };
         /** ImportAcceptance */
         ImportAcceptance: {
             /** Rows */
@@ -1627,6 +1882,14 @@ export interface components {
             mapping: {
                 [key: string]: number;
             };
+            /** Default App Id */
+            default_app_id?: string | null;
+            /**
+             * Default Platform
+             * @default android
+             * @enum {string}
+             */
+            default_platform: "android" | "ios" | "browser";
             /**
              * Default Target
              * @default android_os
@@ -1883,6 +2146,11 @@ export interface components {
         };
         /** NodeRecord */
         NodeRecord: {
+            /**
+             * Platforms
+             * @default []
+             */
+            platforms: ("android" | "ios" | "browser")[];
             /** Id */
             id: string;
             /** Capabilities */
@@ -2086,7 +2354,9 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "frame" | "tap" | "swipe" | "text" | "key" | "shell";
+            kind: "frame" | "tap" | "swipe" | "text" | "key" | "shell" | "device_command";
+            /** Viewport */
+            viewport?: string | null;
             /**
              * Command
              * @default
@@ -2314,6 +2584,14 @@ export interface components {
         };
         /** TaskCase */
         TaskCase: {
+            /** Stable Browser Engines */
+            stable_browser_engines?: string[];
+            /** App Id */
+            app_id?: string | null;
+            /** Module Id */
+            module_id?: string | null;
+            /** Stable Platform */
+            stable_platform?: string | null;
             /**
              * Id
              * Format: uuid
@@ -2333,6 +2611,12 @@ export interface components {
         };
         /** TaskConfiguration */
         TaskConfiguration: {
+            /**
+             * Auto Assign
+             * @default false
+             */
+            auto_assign: boolean;
+            browser?: components["schemas"]["BrowserExecution"] | null;
             /** Quality Tools */
             quality_tools?: ("visual" | "audio")[];
             /** Target Device Id */
@@ -2769,6 +3053,9 @@ export interface operations {
                 code?: string | null;
                 purpose?: string | null;
                 target?: string | null;
+                device_platform?: ("android" | "ios" | "browser") | null;
+                include_descendants?: boolean;
+                unclassified?: boolean;
                 module_id?: string | null;
                 app_id?: string | null;
                 level?: string | null;
@@ -2854,6 +3141,39 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_cases_api_cases_organization_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseOrganization"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3936,6 +4256,39 @@ export interface operations {
             };
         };
     };
+    observe_host_api_nodes_host_inventory_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostInventory"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     observe_device_api_nodes_adb_inventory_post: {
         parameters: {
             query?: never;
@@ -3946,6 +4299,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AdbObservation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    observe_browser_slots_api_nodes_browser_inventory_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserObservation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    observe_ios_device_api_nodes_ios_inventory_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IOSObservation"];
             };
         };
         responses: {

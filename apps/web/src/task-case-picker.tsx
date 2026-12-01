@@ -7,7 +7,8 @@ import {
   type TaskCase,
 } from "@kraken/api-client";
 import { usePlatform } from "./state";
-import { snapshotLabel } from "./case-model";
+import { platformOptions } from "./case-model";
+import { ModuleTree, modulePath } from "./module-tree";
 
 export function TaskCasePicker({
   existing,
@@ -65,22 +66,6 @@ export function TaskCasePicker({
     catalogs
       .filter((c) => c.kind === kind && (!parent || c.parent_id === parent))
       .map((c) => ({ value: c.id, label: c.name }));
-  const modules = catalogs
-    .filter((c) =>
-      filters.target === "android_os"
-        ? c.kind === "system_module"
-        : filters.target === "app"
-          ? c.kind === "app_module" &&
-            (!filters.app_id || c.parent_id === filters.app_id)
-          : ["system_module", "app_module"].includes(c.kind),
-    )
-    .map((c) => ({
-      value: c.id,
-      label:
-        c.kind === "app_module"
-          ? `${catalogs.find((a) => a.id === c.parent_id)?.name} / ${c.name}`
-          : c.name,
-    }));
   return (
     <Modal
       open
@@ -104,6 +89,8 @@ export function TaskCasePicker({
                     const c = cache.current.get(id)!;
                     return {
                       id: c.id,
+                      app_id: c.app_id,
+                      module_id: c.module_id,
                       code: c.code,
                       name: c.name,
                       position: 0,
@@ -125,196 +112,181 @@ export function TaskCasePicker({
         浏览全部已启用用例，按条件筛选后勾选。加入任务仅引用用例，执行开始时读取
         Stable。
       </p>
-      <div className="task-picker-filters">
-        <Input
-          aria-label="筛选用例编号"
-          placeholder="用例编号"
-          value={filters.code}
-          onChange={(e) => update("code", e.target.value)}
-          allowClear
-        />
-        <Input
-          aria-label="筛选用例名称"
-          placeholder="名称或关键词"
-          value={filters.q}
-          onChange={(e) => update("q", e.target.value)}
-          allowClear
-        />
-        <Select
-          aria-label="筛选测试对象"
-          placeholder="全部对象"
-          value={filters.target || undefined}
-          allowClear
-          options={[
-            { value: "android_os", label: "Android OS" },
-            { value: "app", label: "App" },
-          ]}
-          onChange={(v) => {
+      <div className="task-picker-layout">
+        <ModuleTree
+          catalogs={catalogs}
+          appId={filters.app_id || undefined}
+          moduleId={filters.module_id || undefined}
+          unclassified={filters.unclassified === "true"}
+          onChange={(app, module, unclassified) => {
             setPage(1);
             setFilters((old) => ({
               ...old,
-              target: v ?? "",
-              module_id: "",
-              app_id: "",
-              android_version_id: "",
+              app_id: app ?? "",
+              module_id: module ?? "",
+              unclassified: unclassified ? "true" : "",
               app_version_id: "",
             }));
           }}
         />
-        <Select
-          aria-label="筛选用例模块"
-          placeholder="全部模块"
-          value={filters.module_id || undefined}
-          onChange={(v) => update("module_id", v)}
-          options={modules}
-          allowClear
-          showSearch
-          optionFilterProp="label"
-        />
-        <Input
-          aria-label="筛选测试目的"
-          placeholder="测试目的"
-          value={filters.purpose}
-          onChange={(e) => update("purpose", e.target.value)}
-          allowClear
-        />
-        <Select
-          aria-label="筛选用例级别"
-          placeholder="全部级别"
-          value={filters.level || undefined}
-          onChange={(v) => update("level", v)}
-          options={["P0", "P1", "P2", "P3"].map((value) => ({
-            value,
-            label: value,
-          }))}
-          allowClear
-        />
-        {filters.target === "app" ? (
-          <>
-            <Select
-              aria-label="筛选所属 App"
-              placeholder="全部 App"
-              value={filters.app_id || undefined}
-              options={options("application")}
+        <div>
+          <div className="task-picker-filters">
+            <Input
+              aria-label="筛选用例编号"
+              placeholder="用例编号"
+              value={filters.code}
+              onChange={(e) => update("code", e.target.value)}
               allowClear
+            />
+            <Input
+              aria-label="筛选用例名称"
+              placeholder="名称或关键词"
+              value={filters.q}
+              onChange={(e) => update("q", e.target.value)}
+              allowClear
+            />
+            <Select
+              aria-label="筛选执行平台"
+              placeholder="全部平台"
+              value={filters.device_platform || undefined}
+              allowClear
+              options={platformOptions}
               onChange={(v) => {
                 setPage(1);
                 setFilters((old) => ({
                   ...old,
-                  app_id: v ?? "",
-                  module_id: "",
-                  app_version_id: "",
+                  device_platform: v ?? "",
+                  android_version_id: "",
                 }));
               }}
             />
+            <Input
+              aria-label="筛选测试目的"
+              placeholder="测试目的"
+              value={filters.purpose}
+              onChange={(e) => update("purpose", e.target.value)}
+              allowClear
+            />
             <Select
-              aria-label="筛选 App 版本"
-              placeholder="App 版本"
+              aria-label="筛选用例级别"
+              placeholder="全部级别"
+              value={filters.level || undefined}
+              onChange={(v) => update("level", v)}
+              options={["P0", "P1", "P2", "P3"].map((value) => ({
+                value,
+                label: value,
+              }))}
+              allowClear
+            />
+            <Select
+              aria-label="筛选应用版本"
+              placeholder="应用版本"
               value={filters.app_version_id || undefined}
               options={options("app_version", filters.app_id)}
               allowClear
               onChange={(v) => update("app_version_id", v)}
             />
-          </>
-        ) : (
-          <Select
-            aria-label="筛选 Android 版本"
-            placeholder="Android 版本"
-            value={filters.android_version_id || undefined}
-            options={options("android_version")}
-            allowClear
-            onChange={(v) => update("android_version_id", v)}
-          />
-        )}
-        <div>
-          <Tag color="green">仅已启用</Tag>
-          <Button
-            type="text"
-            onClick={() => {
-              setFilters({});
-              setPage(1);
+            {(!filters.device_platform ||
+              filters.device_platform === "android") && (
+              <Select
+                aria-label="筛选 Android 版本"
+                placeholder="Android 版本"
+                value={filters.android_version_id || undefined}
+                options={options("android_version")}
+                allowClear
+                onChange={(v) => update("android_version_id", v)}
+              />
+            )}
+            <div>
+              <Tag color="green">仅已启用</Tag>
+              <Button
+                type="text"
+                onClick={() => {
+                  setFilters({});
+                  setPage(1);
+                }}
+              >
+                重置
+              </Button>
+            </div>
+          </div>
+          {error && (
+            <Alert
+              type="error"
+              message={error}
+              action={
+                <Button onClick={() => setRetry((v) => v + 1)}>重试</Button>
+              }
+            />
+          )}
+          <Table<CaseListRecord>
+            rowKey="id"
+            loading={loading}
+            dataSource={result?.items ?? []}
+            scroll={{ x: 850 }}
+            size="middle"
+            pagination={{
+              current: page,
+              pageSize: 10,
+              total: result?.total ?? 0,
+              onChange: setPage,
+              showSizeChanger: false,
+              showTotal: (total) => `共 ${total} 个已启用用例`,
             }}
-          >
-            重置
-          </Button>
+            rowSelection={{
+              selectedRowKeys: selected,
+              preserveSelectedRowKeys: true,
+              onChange: (keys) => setSelected(keys as string[]),
+              getCheckboxProps: (c) => ({
+                disabled: existing.some((e) => e.id === c.id) || loading,
+                "aria-label": `选择用例 ${c.code}`,
+              }),
+            }}
+            columns={[
+              {
+                title: "编号 / 用例",
+                width: 230,
+                render: (_, c) => (
+                  <>
+                    <strong>{c.code}</strong>
+                    <span className="cell-caption">{c.name}</span>
+                  </>
+                ),
+              },
+              {
+                title: "模块",
+                width: 160,
+                render: (_, c) => modulePath(catalogs, c.module_id),
+              },
+              {
+                title: "级别",
+                width: 70,
+                render: (_, c) => c.latest_content?.level ?? "P2",
+              },
+              {
+                title: "测试目的",
+                render: (_, c) => (
+                  <span className="case-purpose-cell">
+                    {c.latest_content?.purpose || c.latest_content?.title}
+                  </span>
+                ),
+              },
+              {
+                title: "可用性",
+                width: 130,
+                render: (_, c) =>
+                  existing.some((e) => e.id === c.id) ? (
+                    <Tag>已在任务中</Tag>
+                  ) : c.stable_ready ? (
+                    <Tag color="green">Stable 可执行</Tag>
+                  ) : (
+                    <Tag color="orange">待设置 Stable</Tag>
+                  ),
+              },
+            ]}
+          />
         </div>
       </div>
-      {error && (
-        <Alert
-          type="error"
-          message={error}
-          action={<Button onClick={() => setRetry((v) => v + 1)}>重试</Button>}
-        />
-      )}
-      <Table<CaseListRecord>
-        rowKey="id"
-        loading={loading}
-        dataSource={result?.items ?? []}
-        scroll={{ x: 850 }}
-        size="middle"
-        pagination={{
-          current: page,
-          pageSize: 10,
-          total: result?.total ?? 0,
-          onChange: setPage,
-          showSizeChanger: false,
-          showTotal: (total) => `共 ${total} 个已启用用例`,
-        }}
-        rowSelection={{
-          selectedRowKeys: selected,
-          preserveSelectedRowKeys: true,
-          onChange: (keys) => setSelected(keys as string[]),
-          getCheckboxProps: (c) => ({
-            disabled: existing.some((e) => e.id === c.id) || loading,
-            "aria-label": `选择用例 ${c.code}`,
-          }),
-        }}
-        columns={[
-          {
-            title: "编号 / 用例",
-            width: 230,
-            render: (_, c) => (
-              <>
-                <strong>{c.code}</strong>
-                <span className="cell-caption">{c.name}</span>
-              </>
-            ),
-          },
-          {
-            title: "模块",
-            width: 160,
-            render: (_, c) =>
-              c.latest_content
-                ? snapshotLabel(c.latest_content, c.latest_content.module_id)
-                : "—",
-          },
-          {
-            title: "级别",
-            width: 70,
-            render: (_, c) => c.latest_content?.level ?? "P2",
-          },
-          {
-            title: "测试目的",
-            render: (_, c) => (
-              <span className="case-purpose-cell">
-                {c.latest_content?.purpose || c.latest_content?.title}
-              </span>
-            ),
-          },
-          {
-            title: "可用性",
-            width: 130,
-            render: (_, c) =>
-              existing.some((e) => e.id === c.id) ? (
-                <Tag>已在任务中</Tag>
-              ) : c.stable_ready ? (
-                <Tag color="green">Stable 可执行</Tag>
-              ) : (
-                <Tag color="orange">待设置 Stable</Tag>
-              ),
-          },
-        ]}
-      />
     </Modal>
   );
 }

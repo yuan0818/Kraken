@@ -1,10 +1,12 @@
 import type { Catalog, Content, Overview } from "@kraken/api-client";
 export type CatalogKind = Catalog["kind"];
 export const catalogTitles: Record<CatalogKind, string> = {
+  module: "模块",
+  ios_version: "iOS 版本",
   system_module: "系统模块",
-  application: "App",
+  application: "应用",
   app_module: "App 模块",
-  app_version: "App 版本",
+  app_version: "应用版本",
   android_version: "Android 版本",
   device_model: "机型",
   chip_platform: "芯片平台",
@@ -30,3 +32,9 @@ export function runnable(data: Overview, caseId: string) {
   const v = data.versions.find((v) => v.id === c?.stable_version_id);
   return !!v && (v.content.status ?? "active") === "active";
 }
+
+export const platformOptions = [
+  { value: "android", label: "Android" },
+  { value: "ios", label: "iOS" },
+  { value: "browser", label: "浏览器" },
+];

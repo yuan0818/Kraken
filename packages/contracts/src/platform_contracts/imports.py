@@ -10,6 +10,8 @@ ImportField = Literal[
     "code",
     "name",
     "target",
+    "device_platform",
+    "ios_versions",
     "module",
     "app",
     "purpose",
@@ -34,6 +36,8 @@ class ImportPreviewRequest(WireModel):
     sheet: str = Field(min_length=1, max_length=100)
     header_row: int = Field(default=1, ge=1, le=20)
     mapping: dict[ImportField, int]
+    default_app_id: UUID | None = None
+    default_platform: Literal["android", "ios", "browser"] = "android"
     default_target: Literal["android_os", "app"] = "android_os"
 
     @field_validator("source_key")

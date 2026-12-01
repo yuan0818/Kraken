@@ -23,6 +23,7 @@ _CREDENTIAL = re.compile(
 _FRAME = re.compile(r"[0-9a-f]{64}")
 _VALIDATION = re.compile(r"^\((True|False), <ValidationErrorCategory\.\w+: '([a-z_]+)'>, (.*)\)$")
 _ACTIONS = {
+    "browser_action": "浏览器操作",
     "tap": "点击",
     "click": "点击",
     "long_press": "长按",
@@ -102,6 +103,25 @@ def _action_text(action):
     name = action.get("action", "")
     if not isinstance(name, str) or not name:
         return ""
+    if name == "browser_action":
+        args = action.get("tool_args") or {}
+        label = {
+            "navigate": "打开网页",
+            "click": "点击",
+            "fill": "填写",
+            "select": "选择",
+            "press": "按键",
+            "hover": "悬停",
+            "check": "勾选",
+            "uncheck": "取消勾选",
+            "observe": "查看页面",
+            "tabs": "查看标签页",
+            "switch_tab": "切换标签页",
+            "dialog": "设置弹窗处理",
+            "diagnostics": "查看浏览器诊断",
+        }.get(args.get("action"), "浏览器操作")
+        target = args.get("name") or (args.get("value") if args.get("action") == "navigate" else "")
+        return f"{label} {target or ''}".strip()
     target = next(
         (
             action[k]
@@ -338,7 +358,9 @@ def collect_execution_report(
     ]
     checks = (checks or {}).get("records") or []
     case_result = (notes or {}).get("notes", {}).get("case_result.md") or ""
+    diagnostics = (notes or {}).get("notes", {}).get("browser_diagnostics.md", "")
     return ExecutionReport(
+        browser_diagnostics=[_text(line, 1200) for line in diagnostics.splitlines()[:200]],
         session_status=_text(status, 100),
         case_result=_text(case_result, 16000),
         checks=[

@@ -23,6 +23,8 @@ REQUIRED = {"code", "module", "purpose", "steps", "assertions"}
 SET_FIELDS = {
     "required_tags",
     "android_version_ids",
+    "ios_version_ids",
+    "browser_engines",
     "app_version_ids",
     "device_model_ids",
     "chip_platform_ids",
@@ -179,6 +181,24 @@ def selections(value):
 
 
 def resolve_name(conn, kind, name, parent=None):
+    if kind in {"module", "system_module", "app_module"}:
+        from control_plane.modules.catalogs import UNSORTED_APP
+
+        app_id = parent or UNSORTED_APP
+        parent_id = None
+        for part in name.split("/"):
+            entry = one(
+                conn,
+                """SELECT * FROM catalog_entries WHERE kind='module' AND app_id=:app
+                AND parent_id IS NOT DISTINCT FROM CAST(:parent AS uuid) AND lower(name)=lower(:name)""",
+                app=app_id,
+                parent=parent_id,
+                name=part.strip(),
+            )
+            if not entry or not entry["enabled"]:
+                raise ValueError(f"模块路径“{name}”不存在或已停用，请先在所属应用下建立模块")
+            parent_id = entry["id"]
+        return str(parent_id)
     entry = one(
         conn,
         """SELECT * FROM catalog_entries WHERE kind=:kind AND lower(name)=lower(:name)
@@ -192,7 +212,7 @@ def resolve_name(conn, kind, name, parent=None):
     return str(entry["id"])
 
 
-def normalize(conn, values, existing, previous):
+def normalize(conn, values, existing, previous, default_app_id=None, default_platform="android"):
     target = text(values["target"])
     target = {
         "Android OS": "android_os",
@@ -202,12 +222,25 @@ def normalize(conn, values, existing, previous):
         "APP": "app",
     }.get(target, target)
     base = dict(previous or {})
-    if base.get("target") != target:
+    modern = default_app_id is not None or (previous or {}).get("schema_version") == 3
+    if not modern and base.get("target") != target:
         for key in ("app_id", "module_id"):
             base[key] = None
         for key in ("app_version_ids", "android_version_ids", "chip_platform_ids"):
             base[key] = []
-    base.update(schema_version=2, target=target)
+    base.update(schema_version=3 if modern else 2, target="app" if modern else target)
+    if modern:
+        base["app_id"] = str(default_app_id or existing["app_id"])
+        base["module_id"] = (
+            str(existing["module_id"]) if existing and existing["module_id"] else None
+        )
+        platform = text(values.get("device_platform")) or default_platform
+        base["device_platform"] = {
+            "Android": "android",
+            "iOS": "ios",
+            "浏览器": "browser",
+            "Browser": "browser",
+        }.get(platform, platform)
     base.setdefault("title", "Excel 导入")
     base.setdefault("required_tags", [])
     for field in ("purpose", "title", "level", "status"):
@@ -229,15 +262,18 @@ def normalize(conn, values, existing, previous):
         base["app_id"] = (
             resolve_name(conn, "application", text(values["app"])) if text(values["app"]) else None
         )
-    if "module" in values:
+    if "module" in values and not text(values["module"]) and modern:
+        base["module_id"] = None
+    elif "module" in values:
         base["module_id"] = resolve_name(
             conn,
-            "app_module" if target == "app" else "system_module",
+            "module" if modern else ("app_module" if target == "app" else "system_module"),
             text(values["module"]),
-            base.get("app_id") if target == "app" else None,
+            base.get("app_id") if modern or target == "app" else None,
         )
     for source, field, kind in (
         ("android_versions", "android_version_ids", "android_version"),
+        ("ios_versions", "ios_version_ids", "ios_version"),
         ("app_versions", "app_version_ids", "app_version"),
         ("device_models", "device_model_ids", "device_model"),
         ("chip_platforms", "chip_platform_ids", "chip_platform"),
@@ -342,7 +378,14 @@ def preview(conn, body, subject):
                 record.notes.append("来源内容未变，保留当前平台版本")
                 output.append(record.model_dump(mode="json"))
                 continue
-            name, content = normalize(conn, values, existing, old["content"] if old else None)
+            name, content = normalize(
+                conn,
+                values,
+                existing,
+                old["content"] if old else None,
+                body.default_app_id,
+                body.default_platform,
+            )
             record.name, record.content = name, CaseContent.model_validate(content)
             record.changed_fields = changed_fields(old["content"] if old else None, content)
             if link and link["source_digest"] == record.source_digest:
@@ -414,6 +457,7 @@ def list_batches(conn):
 
 
 def accept(conn, batch_id, body, subject):
+    catalogs.lock_tree(conn)
     batch = one(conn, "SELECT * FROM import_batches WHERE id=:id FOR UPDATE", id=batch_id)
     if not batch:
         raise service.Conflict("not_found", "导入批次不存在")

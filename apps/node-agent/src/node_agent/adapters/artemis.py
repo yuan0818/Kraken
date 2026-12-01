@@ -11,7 +11,11 @@ def goal(cmd):
     return "\n".join(
         [
             f"【平台测试】{c.case_code or c.title} · {c.purpose or c.title}",
-            f"只操作 SN {cmd.serial}。按以下用例执行，前置条件不满足则记录 BLOCKED。",
+            (
+                f"仅操作本次隔离的浏览器会话，入口 {cmd.browser.url}。优先使用 browser_action 的语义定位和 observe；不可使用手机工具。逐项使用 assert 工具核验预期，并记录截图证据。前置条件不满足记录 BLOCKED。"
+                if cmd.browser
+                else f"只操作 SN {cmd.serial}。按以下用例执行，前置条件不满足则记录 BLOCKED。"
+            ),
             "【前置条件】",
             *c.preconditions,
             "【步骤】",
@@ -66,12 +70,15 @@ class Artemis:
             "goal": goal(cmd),
             "session_id": str(cmd.attempt_id),
             "device_serial": cmd.serial,
+            "device_platform": cmd.device_platform,
             "profile": "pro",
             "verification_level": "final",
             "explorer_mode": "pro",
             "ingress": "python_sdk",
             "quality_tools": cmd.quality_tools,
         }
+        if cmd.browser:
+            payload["browser"] = cmd.browser.model_dump(mode="json")
         headers = {}
         if model is not None:
             payload["model_override"] = {

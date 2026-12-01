@@ -7,13 +7,26 @@ const VideoScreen = lazy(() =>
   import("./video-screen").then((m) => ({ default: m.VideoScreen })),
 );
 
-export function RemoteControl({ id, serial }: { id: string; serial: string }) {
+const IOSScreen = lazy(() =>
+  import("./ios-screen").then((m) => ({ default: m.IOSScreen })),
+);
+
+export function RemoteControl({
+  id,
+  serial,
+  platform = "android",
+}: {
+  id: string;
+  serial: string;
+  platform?: string;
+}) {
   const [snapshotMode, setSnapshotMode] = useState(false);
   const [frame, setFrame] = useState<{
     png: string;
     width: number;
     height: number;
     captured_at: number;
+    viewport?: string;
   }>();
   const [token, setToken] = useState<string>();
   const tokenRef = useRef<string | undefined>(undefined);
@@ -78,6 +91,7 @@ export function RemoteControl({ id, serial }: { id: string; serial: string }) {
       }
     }
     if (snapshotMode) void refresh();
+    const clock = setInterval(() => setNow(Date.now()), 1000);
     const heartbeat = setInterval(() => {
       const t = tokenRef.current;
       if (t)
@@ -91,6 +105,7 @@ export function RemoteControl({ id, serial }: { id: string; serial: string }) {
       active.current = false;
       clearTimeout(timer);
       clearInterval(heartbeat);
+      clearInterval(clock);
     };
   }, [id, snapshotMode]);
   useEffect(
@@ -149,7 +164,11 @@ export function RemoteControl({ id, serial }: { id: string; serial: string }) {
   const frozen = !frame || now - frame.captured_at * 1000 > 10000;
   const snapshotGesture = useRemoteGesture<HTMLImageElement>(
     !!token && !busy && !frozen,
-    () => ({ width: frame?.width ?? 0, height: frame?.height ?? 0 }),
+    () => ({
+      width: frame?.width ?? 0,
+      height: frame?.height ?? 0,
+      viewport: frame?.viewport,
+    }),
     (gesture) => void input(gesture),
   );
   return (
@@ -192,11 +211,19 @@ export function RemoteControl({ id, serial }: { id: string; serial: string }) {
           >
             {!snapshotMode && (
               <Suspense fallback={<p>正在加载视频组件</p>}>
-                <VideoScreen
-                  id={id}
-                  enabled={!!token && !busy}
-                  onGesture={(p) => void input(p)}
-                />
+                {platform === "ios" ? (
+                  <IOSScreen
+                    id={id}
+                    enabled={!!token && !busy}
+                    onGesture={(p) => void input(p)}
+                  />
+                ) : (
+                  <VideoScreen
+                    id={id}
+                    enabled={!!token && !busy}
+                    onGesture={(p) => void input(p)}
+                  />
+                )}
               </Suspense>
             )}
             {snapshotMode && frame && (
@@ -225,15 +252,21 @@ export function RemoteControl({ id, serial }: { id: string; serial: string }) {
                 ["VOLUME_DOWN", "音量－"],
                 ["SLEEP", "熄屏"],
               ] as const
-            ).map(([key, label]) => (
-              <Button
-                key={key}
-                disabled={!token || busy}
-                onClick={() => void input({ kind: "key", key })}
-              >
-                {label}
-              </Button>
-            ))}
+            )
+              .filter(
+                ([key]) =>
+                  platform !== "ios" ||
+                  ["HOME", "VOLUME_UP", "VOLUME_DOWN"].includes(key),
+              )
+              .map(([key, label]) => (
+                <Button
+                  key={key}
+                  disabled={!token || busy}
+                  onClick={() => void input({ kind: "key", key })}
+                >
+                  {label}
+                </Button>
+              ))}
           </Space>
           <Space.Compact style={{ width: "100%" }}>
             <Input
@@ -256,6 +289,7 @@ export function RemoteControl({ id, serial }: { id: string; serial: string }) {
           key={id}
           id={id}
           serial={serial}
+          platform={platform}
           enabled={!!token}
           busy={busy}
           execute={input}

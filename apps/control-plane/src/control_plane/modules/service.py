@@ -54,10 +54,31 @@ def create_case(conn, name, subject="anonymous", code=None):
 
 
 def add_version(conn, case_id, content, subject="anonymous"):
+    catalogs.lock_tree(conn)
     case = one(conn, "SELECT * FROM cases WHERE id=:id FOR UPDATE", id=case_id)
     if not case:
         raise Conflict("not_found")
     content = catalogs.resolve_content(conn, content, case["code"])
+    # First content establishes ownership. Later saves cannot undo a folder move.
+    if not one(conn, "SELECT id FROM case_versions WHERE case_id=:id LIMIT 1", id=case_id):
+        module = one(
+            conn, "SELECT app_id FROM catalog_entries WHERE id=:id", id=content.get("module_id")
+        )
+        app_id = content.get("app_id") or (module["app_id"] if module else catalogs.UNSORTED_APP)
+        execute(
+            conn,
+            "UPDATE cases SET app_id=:app,module_id=:module WHERE id=:id",
+            app=app_id,
+            module=content.get("module_id"),
+            id=case_id,
+        )
+    elif content.get("schema_version") == 3 and (
+        str(case["app_id"]) != content.get("app_id")
+        or (str(case["module_id"]) if case["module_id"] else None) != content.get("module_id")
+    ):
+        raise Conflict(
+            "case_organization_changed", "请刷新用例归属；移动模块请使用用例列表中的移动操作"
+        )
     version_id = uuid4()
     execute(
         conn,
@@ -116,6 +137,8 @@ def submit(conn, request, subject="anonymous"):
         WHERE c.id=:id""",
         id=request.case_id,
     )
+    if stable and stable["content"].get("device_platform") == "browser":
+        raise Conflict("browser_task_required", "请在测试任务中配置浏览器入口地址后执行")
     if stable and stable["content"].get("status", "active") != "active":
         raise Conflict("case_not_active", "当前 Stable 为草稿或停用状态，不能执行")
     run_id, case_run_id, attempt_id = uuid4(), uuid4(), uuid4()
@@ -162,12 +185,17 @@ def queue_command(conn, attempt_id, device, kind, version=None):
     if content is not None:
         content.pop("steps_markdown", None)
         content.pop("assertions_markdown", None)
+    browser = (execution["task_snapshot"] or {}).get("configuration", {}).get("browser")
+    if browser:
+        browser = {**browser, "headless": device.get("browser_headless") is not False}
     command = Command(
         command_id=uuid4(),
         attempt_id=attempt_id,
         node_id=device["node_id"],
         device_id=device["id"],
         serial=device["serial"],
+        device_platform=device.get("platform", "android"),
+        browser=browser,
         lease_generation=device["generation"],
         kind=kind,
         simulation=execution["simulation"],
@@ -196,12 +224,32 @@ def queue_command(conn, attempt_id, device, kind, version=None):
     return command
 
 
-def matches_device(content, tags):
+def matches_device(content, tags, platform=None, browser_headless=True):
+    if content.get("device_platform") == "browser" and platform != "browser":
+        return False
+    if (
+        platform
+        and content.get(
+            "device_platform", "ios" if content.get("target") == "ios_os" else "android"
+        )
+        != platform
+    ):
+        return False
     tags = set(tags)
-    if not set(content.get("required_tags", [])) <= tags:
+    if content.get("browser_engines") and not any(
+        f"browser_engine:{e}" in tags for e in content["browser_engines"]
+    ):
+        return False
+    required = set(content.get("required_tags", []))
+    if platform == "browser":
+        if browser_headless is not False and "headless" not in required:
+            return False
+        required.discard("headless")  # Permission to run headless, not a required resource tag.
+    if not required <= tags:
         return False
     for field, prefix in (
         ("android_version_ids", "android_version"),
+        ("ios_version_ids", "ios_version"),
         ("app_version_ids", "app_version"),
         ("device_model_ids", "device_model"),
         ("chip_platform_ids", "chip_platform"),
@@ -220,7 +268,9 @@ def schedule_one(conn):
         return False
     attempts = rows(
         conn,
-        """SELECT a.*,r.task_snapshot->'configuration'->>'target_device_id' AS target_device
+        """SELECT a.*,r.task_snapshot->'configuration'->>'target_device_id' AS target_device,
+        r.task_snapshot->'configuration'->'browser' AS browser,
+        coalesce((r.task_snapshot->'configuration'->>'auto_assign')::boolean,false) AS auto_assign
         FROM attempts a JOIN case_runs cr ON cr.id=a.case_run_id JOIN runs r ON r.id=cr.run_id
         WHERE a.state='queued' AND a.eligible_at<=now() ORDER BY r.created_at,r.id,cr.position,a.created_at
         FOR UPDATE OF a SKIP LOCKED""",
@@ -248,17 +298,58 @@ def schedule_one(conn):
             conn,
             """SELECT d.* FROM devices d JOIN nodes n ON n.id=d.node_id
             WHERE NOT d.quarantined AND d.remote_token IS NULL AND n.last_seen > now()-interval '15 seconds'
-            AND ((:sim AND d.adb_state IS NULL AND n.capabilities @> '["simulator"]'::jsonb)
-              OR (NOT :sim AND d.id=CAST(:target AS uuid) AND d.adb_state='device'
-                  AND d.observed_at > now()-interval '15 seconds' AND d.artemis_state='ready'))
+            AND ((:sim AND d.platform='android' AND d.adb_state IS NULL AND n.capabilities @> '["simulator"]'::jsonb)
+              OR (NOT :sim AND (d.id=CAST(:target AS uuid) OR :auto_assign) AND ((d.platform='android' AND d.adb_state='device') OR (d.platform='ios' AND d.transport_state='ready' AND d.automation_state='ready'))
+                  AND d.observed_at > now()-interval '15 seconds' AND d.artemis_state='ready')
+              OR (NOT :sim AND CAST(:browser_engine AS text) IS NOT NULL AND d.platform='browser'
+                  AND d.observed_at > now()-interval '15 seconds' AND d.artemis_state='ready'
+                  AND d.tags @> CAST(:browser_tags AS jsonb)))
+            AND (:sim OR n.capabilities @> jsonb_build_array(CASE d.platform
+                 WHEN 'android' THEN 'adb_inventory' WHEN 'ios' THEN 'ios_inventory' ELSE 'browser_inventory' END))
             AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.device_id=d.id AND l.released_at IS NULL)
-            ORDER BY d.serial FOR UPDATE OF d SKIP LOCKED""",
+            ORDER BY d.browser_headless DESC NULLS LAST,d.serial FOR UPDATE OF d SKIP LOCKED""",
             sim=candidate["simulation"],
             target=candidate["target_device"],
+            auto_assign=candidate["auto_assign"],
+            browser_engine=(candidate["browser"] or {}).get("engine"),
+            browser_tags=encode(
+                ["browser_engine:" + (candidate["browser"] or {}).get("engine", "")]
+            ),
         )
         device = next(
-            (d for d in candidates if not content or matches_device(content, d["tags"])), None
+            (
+                d
+                for d in candidates
+                if not content
+                or (
+                    matches_device(content, d["tags"], d["platform"], d["browser_headless"])
+                    and (
+                        not content.get("browser_engines")
+                        or (candidate["browser"] or {}).get("engine") in content["browser_engines"]
+                    )
+                )
+            ),
+            None,
         )
+        if not device and candidate["browser"]:
+            mode = (
+                "有界面"
+                if "headless" not in (content or {}).get("required_tags", [])
+                else "有界面或无头"
+            )
+            execute(
+                conn,
+                "UPDATE attempts SET reason=:reason WHERE id=:id",
+                reason=f"等待满足用例条件的{mode}浏览器空闲实例；请检查节点在线状态、实例占用和浏览器类型",
+                id=candidate["id"],
+            )
+        if not device and candidate["auto_assign"]:
+            execute(
+                conn,
+                "UPDATE attempts SET reason=:reason WHERE id=:id",
+                reason=f"等待支持 {(content or {}).get('device_platform', 'android')} 的在线节点及满足用例条件的空闲设备",
+                id=candidate["id"],
+            )
         if device:
             attempt = candidate
             break
@@ -280,7 +371,7 @@ def schedule_one(conn):
         a=attempt["id"],
         g=device["generation"],
     )
-    execute(conn, "UPDATE attempts SET state='preparing' WHERE id=:id", id=attempt["id"])
+    execute(conn, "UPDATE attempts SET state='preparing',reason='' WHERE id=:id", id=attempt["id"])
     queue_command(conn, attempt["id"], device, "prepare")
     return True
 
@@ -390,7 +481,7 @@ def ingest_event(conn, node_id, connection_generation, event: NodeEvent):
         raise Conflict("invalid_transition", "Execution mode does not match the assigned attempt")
     lease = one(
         conn,
-        """SELECT l.*,d.node_id,d.serial,d.tags FROM leases l JOIN devices d ON d.id=l.device_id
+        """SELECT l.*,d.node_id,d.serial,d.tags,d.platform,d.browser_headless FROM leases l JOIN devices d ON d.id=l.device_id
         WHERE l.attempt_id=:a AND l.generation=:g""",
         a=event.attempt_id,
         g=event.lease_generation,
@@ -449,7 +540,17 @@ def ingest_event(conn, node_id, connection_generation, event: NodeEvent):
         if (
             not version
             or version["content"].get("status", "active") != "active"
-            or not matches_device(version["content"], lease["tags"])
+            or not matches_device(
+                version["content"],
+                lease["tags"],
+                lease.get("platform"),
+                (cmd["payload"].get("browser") or {}).get("headless", True),
+            )
+            or (
+                version["content"].get("browser_engines")
+                and (cmd["payload"].get("browser") or {}).get("engine")
+                not in version["content"]["browser_engines"]
+            )
         ):
             execute(
                 conn,
@@ -458,6 +559,8 @@ def ingest_event(conn, node_id, connection_generation, event: NodeEvent):
             )
             cancel(conn, attempt["id"])
         else:
+            version = dict(version)
+            version["content"] = catalogs.execution_content(conn, case, version["content"])
             execute(
                 conn,
                 """UPDATE attempts SET version_id=:v,snapshot=CAST(:s AS jsonb),state='starting'
@@ -470,6 +573,8 @@ def ingest_event(conn, node_id, connection_generation, event: NodeEvent):
                 "id": lease["device_id"],
                 "node_id": node_id,
                 "serial": lease["serial"],
+                "platform": lease["platform"],
+                "browser_headless": (cmd["payload"].get("browser") or {}).get("headless", True),
                 "generation": lease["generation"],
             }
             queue_command(conn, attempt["id"], device, "execute", version)
@@ -550,7 +655,10 @@ def overview(conn):
         "versions": rows(conn, "SELECT * FROM case_versions ORDER BY created_at DESC"),
         "nodes": rows(
             conn,
-            "SELECT id,capabilities,last_seen,connection_generation,last_event_seq FROM nodes ORDER BY id",
+            """SELECT id,capabilities,last_seen,connection_generation,last_event_seq,
+            (SELECT coalesce(jsonb_agg(p),'[]'::jsonb) FROM (VALUES
+              ('android','adb_inventory'),('ios','ios_inventory'),('browser','browser_inventory')) AS modes(p,c)
+              WHERE capabilities @> jsonb_build_array(c)) AS platforms FROM nodes ORDER BY id""",
         ),
         "devices": rows(
             conn,

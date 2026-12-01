@@ -6,6 +6,7 @@ dependencies = [
     'httpx>=0.28,<1',
     'websockets>=15,<16',
     'platform-contracts',
+    'kraken-ios-device',
     "av>=16,<17",
 ]
 

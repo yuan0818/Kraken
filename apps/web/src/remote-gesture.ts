@@ -7,6 +7,7 @@ type Gesture = Point & {
   y2: number;
   width: number;
   height: number;
+  viewport?: string;
   duration_ms?: number;
   hold_ms?: number;
 };
@@ -25,7 +26,11 @@ function distance(a: Point, b: Point) {
 
 export function useRemoteGesture<T extends HTMLElement>(
   enabled: boolean,
-  dimensions: (element: T) => { width: number; height: number },
+  dimensions: (element: T) => {
+    width: number;
+    height: number;
+    viewport?: string;
+  },
   send: (gesture: Gesture) => void,
 ) {
   const active = useRef<{
@@ -34,7 +39,7 @@ export function useRemoteGesture<T extends HTMLElement>(
     lastMove: Point;
     startedAt: number;
     movedAt: number;
-    size: { width: number; height: number };
+    size: { width: number; height: number; viewport?: string };
   } | null>(null);
 
   function cancel(event: PointerEvent<T>) {
@@ -74,21 +79,38 @@ export function useRemoteGesture<T extends HTMLElement>(
 
       const end = position(event);
       const size = dimensions(event.currentTarget);
-      if (size.width !== gesture.size.width || size.height !== gesture.size.height) return;
+      if (
+        size.width !== gesture.size.width ||
+        size.height !== gesture.size.height ||
+        size.viewport !== gesture.size.viewport
+      )
+        return;
 
       const swipe = distance(end, gesture.origin) > 0.025;
-      const hold = distance(end, gesture.lastMove) < 0.006
-        ? Math.round(event.timeStamp - gesture.movedAt)
-        : 0;
+      const hold =
+        distance(end, gesture.lastMove) < 0.006
+          ? Math.round(event.timeStamp - gesture.movedAt)
+          : 0;
       send({
         kind: swipe ? "swipe" : "tap",
         ...gesture.origin,
         x2: end.x,
         y2: end.y,
         ...size,
+        ...(!swipe && size.viewport
+          ? {
+              hold_ms: Math.min(
+                2000,
+                Math.max(80, Math.round(event.timeStamp - gesture.startedAt)),
+              ),
+            }
+          : {}),
         ...(swipe && hold >= 120
           ? {
-              duration_ms: Math.max(60, Math.min(1500, Math.round(gesture.movedAt - gesture.startedAt))),
+              duration_ms: Math.max(
+                60,
+                Math.min(1500, Math.round(gesture.movedAt - gesture.startedAt)),
+              ),
               hold_ms: Math.min(2000, hold),
             }
           : {}),

@@ -36,6 +36,9 @@ class ExecutionStep(WireModel):
 
 
 class ExecutionReport(WireModel):
+    browser_diagnostics: list[Annotated[str, Field(max_length=1200)]] = Field(
+        default_factory=list, max_length=200
+    )
     quality_checks: list[QualityCheck] = Field(default_factory=list, max_length=200)
     quality_version: Literal[1] | None = None
     session_status: str = Field(default="", max_length=100)

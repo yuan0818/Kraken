@@ -55,7 +55,7 @@ def snapshot(conn, node_id, generation):
     jobs = db.rows(
         conn,
         """SELECT a.id AS attempt_id,a.state,a.simulation,l.device_id,l.generation,
-        d.serial,
+        d.serial,d.platform,
         (SELECT payload FROM commands WHERE attempt_id=a.id AND payload->>'kind'='execute'
          ORDER BY created_at DESC LIMIT 1) AS execution_command
         FROM leases l JOIN devices d ON d.id=l.device_id JOIN attempts a ON a.id=l.attempt_id

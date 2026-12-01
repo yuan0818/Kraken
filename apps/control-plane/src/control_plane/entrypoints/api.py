@@ -52,11 +52,14 @@ from platform_contracts.model_configs import (
 )
 from platform_contracts.models import (
     AdbObservation,
+    BrowserObservation,
     CaseContent,
+    CaseOrganization,
     CatalogCreate,
     CatalogKind,
     CatalogWrite,
     CreateCase,
+    IOSObservation,
     NodeEvent,
     NodeRegistration,
     NodeUpdate,
@@ -195,6 +198,7 @@ def version(
     case_id: UUID, body: CaseContent, expected_latest: str | None = None, who=Depends(subject)
 ):
     with db.engine.begin() as conn:
+        catalogs.lock_tree(conn)
         if expected_latest is not None:
             db.one(conn, "SELECT id FROM cases WHERE id=:id FOR UPDATE", id=case_id)
             previous = imports.latest(conn, case_id)
@@ -203,6 +207,12 @@ def version(
                     "case_changed", "用例在编辑期间已有新版本，请保留修改并重新打开最新版本核对"
                 )
         return service.add_version(conn, case_id, body.model_dump(), who.id)
+
+
+@app.put("/api/cases/organization")
+def move_cases(body: CaseOrganization, who=Depends(subject)):
+    with db.engine.begin() as conn:
+        return catalogs.move_cases(conn, body, who.id)
 
 
 @app.put("/api/cases/{case_id}/stable")
@@ -577,6 +587,9 @@ def retry(attempt_id: UUID, who=Depends(subject)):
 
 
 class CaseRecord(BaseModel):
+    app_id: UUID
+    module_id: UUID | None = None
+    organization_revision: int = 1
     id: UUID
     code: str
     name: str
@@ -591,6 +604,8 @@ class VersionRecord(BaseModel):
 
 
 class CatalogRecord(BaseModel):
+    app_id: UUID | None = None
+    position: int = 0
     id: UUID
     kind: CatalogKind
     name: str
@@ -622,6 +637,9 @@ def search_cases(
     code: str | None = None,
     purpose: str | None = None,
     target: str | None = None,
+    device_platform: Literal["android", "ios", "browser"] | None = None,
+    include_descendants: bool = True,
+    unclassified: bool = False,
     module_id: UUID | None = None,
     app_id: UUID | None = None,
     level: str | None = None,
@@ -639,6 +657,9 @@ def search_cases(
             code=code,
             purpose=purpose,
             target=target,
+            device_platform=device_platform,
+            include_descendants=include_descendants,
+            unclassified=unclassified,
             module_id=module_id,
             app_id=app_id,
             level=level,
@@ -663,7 +684,7 @@ def new_catalog(body: CatalogCreate, who=Depends(subject)):
 @app.put("/api/catalogs/{entry_id}", response_model=CatalogRecord)
 def update_catalog(entry_id: UUID, body: CatalogWrite, who=Depends(subject)):
     with db.engine.begin() as conn:
-        return catalogs.save_entry(conn, body.model_dump(), who.id, entry_id)
+        return catalogs.save_entry(conn, body.model_dump(exclude_unset=True), who.id, entry_id)
 
 
 @app.delete("/api/catalogs/{entry_id}")
@@ -673,6 +694,7 @@ def remove_catalog(entry_id: UUID, who=Depends(subject)):
 
 
 class NodeRecord(BaseModel):
+    platforms: list[Literal["android", "ios", "browser"]] = []
     id: str
     capabilities: list[str]
     last_seen: datetime | None
@@ -681,6 +703,14 @@ class NodeRecord(BaseModel):
 
 
 class DeviceRecord(BaseModel):
+    browser_headless: bool | None = None
+    platform: str = "android"
+    transport_state: str | None = None
+    device_model: str | None = None
+    os_version: str | None = None
+    automation_state: str | None = None
+    observation_reason: str = ""
+    device_capabilities: list[str] = []
     id: UUID
     node_id: str
     serial: str
@@ -727,6 +757,36 @@ def overview(who=Depends(subject)):
         return service.overview(conn)
 
 
+class HostInventory(BaseModel):
+    node_id: str = Field(min_length=1, max_length=128)
+    platforms: list[Literal["android", "ios", "browser"]] = Field(min_length=1, max_length=3)
+
+
+@app.post("/api/nodes/host-inventory")
+def observe_host(body: HostInventory):
+    roles = {"android": "adb_inventory", "ios": "ios_inventory", "browser": "browser_inventory"}
+    with db.engine.begin() as conn:
+        node = db.one(
+            conn,
+            """INSERT INTO nodes(id,capabilities,last_seen)
+            VALUES (:id,CAST(:caps AS jsonb),now()) ON CONFLICT(id) DO UPDATE SET
+            capabilities=excluded.capabilities,last_seen=now()
+            WHERE NOT nodes.capabilities @> '["simulator"]'::jsonb RETURNING id""",
+            id=body.node_id,
+            caps=json.dumps(sorted({roles[p] for p in body.platforms})),
+        )
+        if not node:
+            raise service.Conflict("node_role_conflict", "模拟节点不能同时用于真实执行")
+        db.execute(
+            conn,
+            """UPDATE devices SET artemis_state='unavailable'
+            WHERE node_id=:node AND NOT (platform=ANY(:platforms))""",
+            node=body.node_id,
+            platforms=body.platforms,
+        )
+        return {"node_id": body.node_id, "platforms": sorted(set(body.platforms))}
+
+
 @app.post("/api/nodes/adb-inventory")
 def observe_device(body: AdbObservation):
     with db.engine.begin() as conn:
@@ -734,24 +794,138 @@ def observe_device(body: AdbObservation):
             conn,
             """INSERT INTO nodes(id,capabilities,last_seen)
             VALUES (:id,'["adb_inventory"]',now())
-            ON CONFLICT(id) DO UPDATE SET last_seen=now()
-            WHERE nodes.capabilities=excluded.capabilities RETURNING id""",
+            ON CONFLICT(id) DO UPDATE SET last_seen=now(),
+            capabilities=(SELECT jsonb_agg(DISTINCT v) FROM jsonb_array_elements(nodes.capabilities || excluded.capabilities) AS t(v))
+            WHERE NOT nodes.capabilities @> '["simulator"]'::jsonb RETURNING id""",
             id=body.node_id,
         )
         if not node:
-            raise service.Conflict("node_role_conflict", "请为 ADB 采集使用独立的节点 ID")
-        return dict(
-            db.one(
-                conn,
-                """INSERT INTO devices(id,node_id,serial,tags,adb_state,adb_model,adb_product,observed_at,artemis_state)
+            raise service.Conflict("node_role_conflict", "模拟节点不能同时用于真实设备执行")
+        row = db.one(
+            conn,
+            """INSERT INTO devices(id,node_id,serial,tags,adb_state,adb_model,adb_product,observed_at,artemis_state)
             VALUES (:id,:node_id,:serial,'["adb"]',:state,:model,:product,now(),:artemis_state)
             ON CONFLICT(node_id,adb_endpoint,serial) DO UPDATE SET
             adb_state=excluded.adb_state,adb_model=COALESCE(excluded.adb_model,devices.adb_model),
             adb_product=COALESCE(excluded.adb_product,devices.adb_product),observed_at=now(),
             artemis_state=excluded.artemis_state
+            WHERE devices.platform='android'
             RETURNING id,serial,adb_state,observed_at""",
-                **body.model_dump(),
+            **body.model_dump(),
+            id=uuid4(),
+        )
+        if not row:
+            raise service.Conflict("device_role_conflict", "同一设备编号不能用于不同平台")
+        return dict(row)
+
+
+@app.post("/api/nodes/browser-inventory")
+def observe_browser_slots(body: BrowserObservation):
+    with db.engine.begin() as conn:
+        node = db.one(
+            conn,
+            """INSERT INTO nodes(id,capabilities,last_seen)
+            VALUES (:id,'["browser_inventory"]',now()) ON CONFLICT(id) DO UPDATE SET last_seen=now(),
+            capabilities=(SELECT jsonb_agg(DISTINCT v) FROM jsonb_array_elements(nodes.capabilities || excluded.capabilities) AS t(v))
+            WHERE NOT nodes.capabilities @> '["simulator"]'::jsonb RETURNING id""",
+            id=body.node_id,
+        )
+        if not node:
+            raise service.Conflict("node_role_conflict", "模拟节点不能同时用于真实浏览器执行")
+        result = []
+        for serial in body.slots:
+            state = (
+                "unavailable"
+                if not body.ready or not body.engines or serial in body.unavailable_slots
+                else "busy"
+                if serial in body.busy_slots
+                else "ready"
+            )
+            row = db.one(
+                conn,
+                """INSERT INTO devices(id,node_id,serial,tags,platform,device_model,
+                transport_state,automation_state,artemis_state,observation_reason,device_capabilities,observed_at,browser_headless)
+                VALUES (:id,:node,:serial,CAST(:tags AS jsonb),'browser','Browser slot',
+                :state,:state,:state,:reason,CAST(:engines AS jsonb),now(),:headless)
+                ON CONFLICT(node_id,adb_endpoint,serial) DO UPDATE SET
+                tags=CASE WHEN jsonb_array_length(excluded.device_capabilities)>0 THEN
+                    (SELECT coalesce(jsonb_agg(value),'[]'::jsonb) FROM jsonb_array_elements_text(devices.tags) t(value)
+                     WHERE value NOT LIKE 'browser_engine:%' AND value<>'browser') || excluded.tags
+                    ELSE devices.tags END,
+                browser_headless=excluded.browser_headless,
+                transport_state=excluded.transport_state,automation_state=excluded.automation_state,
+                artemis_state=excluded.artemis_state,observation_reason=excluded.observation_reason,
+                device_capabilities=CASE WHEN jsonb_array_length(excluded.device_capabilities)>0 THEN excluded.device_capabilities ELSE devices.device_capabilities END,observed_at=now()
+                WHERE devices.platform='browser' AND (devices.browser_headless=excluded.browser_headless
+                    OR NOT EXISTS (SELECT 1 FROM leases WHERE device_id=devices.id AND released_at IS NULL))
+                RETURNING id,serial,platform,artemis_state,browser_headless""",
                 id=uuid4(),
+                node=body.node_id,
+                serial=serial,
+                tags=json.dumps(["browser"] + [f"browser_engine:{e}" for e in body.engines]),
+                state=state,
+                reason=body.reason,
+                engines=json.dumps(body.engines),
+                headless=serial not in body.headed_slots,
+            )
+            if not row:
+                raise service.Conflict(
+                    "device_role_conflict", "执行槽位与已有资源冲突，或仍被占用、不能修改运行模式"
+                )
+            result.append(dict(row))
+        # Retired slots retain their leases/history but cannot receive new attempts.
+        db.execute(
+            conn,
+            """UPDATE devices SET artemis_state='unavailable',observation_reason='槽位已从节点配置移除'
+            WHERE node_id=:node AND platform='browser' AND NOT (serial=ANY(:slots))""",
+            node=body.node_id,
+            slots=body.slots,
+        )
+        return {"slots": result}
+
+
+@app.post("/api/nodes/ios-inventory")
+def observe_ios_device(body: IOSObservation):
+    with db.engine.begin() as conn:
+        node = db.one(
+            conn,
+            """INSERT INTO nodes(id,capabilities,last_seen)
+            VALUES (:id,'["ios_inventory"]',now()) ON CONFLICT(id) DO UPDATE SET last_seen=now(),
+            capabilities=(SELECT jsonb_agg(DISTINCT v) FROM jsonb_array_elements(nodes.capabilities || excluded.capabilities) AS t(v))
+            WHERE NOT nodes.capabilities @> '["simulator"]'::jsonb RETURNING id""",
+            id=body.node_id,
+        )
+        if not node:
+            raise service.Conflict("node_role_conflict", "模拟节点不能同时用于真实设备执行")
+        # Serialize registration of the same UDID across nodes, including first insert.
+        db.execute(conn, "SELECT pg_advisory_xact_lock(hashtextextended(:s, 0))", s=body.serial)
+        existing = db.one(
+            conn,
+            "SELECT node_id FROM devices WHERE platform='ios' AND serial=:s FOR UPDATE",
+            s=body.serial,
+        )
+        if existing and existing["node_id"] != body.node_id:
+            raise service.Conflict(
+                "device_owner_conflict", "此 iPhone 已属于其他节点，不能重复纳管"
+            )
+        ready = body.state == "ready" and body.automation_state == "ready"
+        return dict(
+            db.one(
+                conn,
+                """INSERT INTO devices(id,node_id,serial,tags,platform,
+            transport_state,device_model,os_version,automation_state,artemis_state,observation_reason,device_capabilities,observed_at)
+            VALUES (:id,:node_id,:serial,'["ios"]','ios',:state,:model,:os_version,:automation_state,:engine,:reason,CAST(:caps AS jsonb),now())
+            ON CONFLICT(node_id,adb_endpoint,serial) DO UPDATE SET
+            transport_state=excluded.transport_state,device_model=COALESCE(excluded.device_model,devices.device_model),
+            os_version=COALESCE(excluded.os_version,devices.os_version),automation_state=excluded.automation_state,
+            artemis_state=excluded.artemis_state,observation_reason=excluded.observation_reason,
+            device_capabilities=excluded.device_capabilities,observed_at=now()
+            WHERE devices.platform='ios'
+            RETURNING id,serial,platform,transport_state,automation_state,observed_at""",
+                **body.model_dump(exclude={"capabilities", "artemis_state"}),
+                id=uuid4(),
+                caps=json.dumps(body.capabilities),
+                engine=body.artemis_state if ready else "unavailable",
             )
         )
 
@@ -767,7 +941,7 @@ def register(body: NodeRegistration):
             conn,
             """INSERT INTO nodes(id,capabilities) VALUES (:id,CAST(:c AS jsonb))
             ON CONFLICT(id) DO UPDATE SET capabilities=excluded.capabilities
-            WHERE NOT nodes.capabilities @> '["adb_inventory"]'::jsonb RETURNING id""",
+            WHERE NOT nodes.capabilities @> '["adb_inventory"]'::jsonb AND NOT nodes.capabilities @> '["ios_inventory"]'::jsonb AND NOT nodes.capabilities @> '["browser_inventory"]'::jsonb RETURNING id""",
             id=body.node_id,
             c=json.dumps(body.capabilities),
         )
@@ -923,7 +1097,8 @@ class RemoteLease(BaseModel):
 
 
 class RemoteInput(BaseModel):
-    kind: Literal["frame", "tap", "swipe", "text", "key", "shell"]
+    kind: Literal["frame", "tap", "swipe", "text", "key", "shell", "device_command"]
+    viewport: str | None = Field(default=None, max_length=80)
     command: str = Field(default="", max_length=8192)
     x: float = Field(default=0, ge=0, le=1)
     y: float = Field(default=0, ge=0, le=1)
@@ -979,13 +1154,13 @@ def remote_command_history(
             raise HTTPException(404)
         total = db.one(
             conn,
-            "SELECT count(*) AS n FROM remote_actions WHERE device_id=:d AND payload->>'kind'='shell'",
+            "SELECT count(*) AS n FROM remote_actions WHERE device_id=:d AND payload->>'kind' IN ('shell','device_command')",
             d=device_id,
         )["n"]
         items = db.rows(
             conn,
             """SELECT id,payload->>'command' AS command,state,result,created_at,started_at,finished_at
-            FROM remote_actions WHERE device_id=:d AND payload->>'kind'='shell'
+            FROM remote_actions WHERE device_id=:d AND payload->>'kind' IN ('shell','device_command')
             ORDER BY created_at DESC,id DESC LIMIT :limit OFFSET :offset""",
             d=device_id,
             limit=page_size,
@@ -1021,7 +1196,7 @@ def remote_poll(node_id: str, serial: str):
             return None
         db.execute(
             conn,
-            "DELETE FROM remote_actions WHERE created_at<now()-interval '2 minutes' AND device_id=:d AND payload->>'kind'<>'shell'",
+            "DELETE FROM remote_actions WHERE created_at<now()-interval '2 minutes' AND device_id=:d AND payload->>'kind' NOT IN ('shell','device_command')",
             d=d["id"],
         )
         db.execute(
@@ -1036,7 +1211,7 @@ def remote_poll(node_id: str, serial: str):
         )
         db.execute(
             conn,
-            "UPDATE devices SET remote_token=NULL,remote_until=NULL WHERE id=:d AND remote_until<=now() AND artemis_state='ready' AND NOT EXISTS(SELECT 1 FROM remote_actions WHERE device_id=:d AND state='executing' AND payload->>'kind'<>'frame')",
+            "UPDATE devices SET remote_token=NULL,remote_until=NULL WHERE id=:d AND remote_until<=now() AND (artemis_state='ready' OR (platform='ios' AND automation_state='ready')) AND NOT EXISTS(SELECT 1 FROM remote_actions WHERE device_id=:d AND state='executing' AND payload->>'kind'<>'frame')",
             d=d["id"],
         )
         a = db.one(
@@ -1078,7 +1253,10 @@ def remote_poll(node_id: str, serial: str):
             "SELECT id FROM remote_actions WHERE device_id=:d AND state='executing' LIMIT 1",
             d=d["id"],
         )
-        if not busy and d["artemis_state"] == "ready":
+        if not busy and (
+            d["artemis_state"] == "ready"
+            or (d["platform"] == "ios" and d["automation_state"] == "ready")
+        ):
             db.execute(
                 conn,
                 "UPDATE devices SET remote_token=NULL,remote_until=NULL WHERE id=:d AND remote_until<=now()",
@@ -1120,15 +1298,21 @@ async def video_view(ws: WebSocket, device_id: UUID):
     subject()
     with db.engine.connect() as conn:
         device = db.one(
-            conn, "SELECT id FROM devices WHERE id=:id AND adb_state IS NOT NULL", id=device_id
+            conn,
+            "SELECT id,platform FROM devices WHERE id=:id AND (adb_state IS NOT NULL OR platform='ios')",
+            id=device_id,
         )
     if not device:
         await ws.close(code=1008)
         return
     await ws.accept()
     media = channel(device_id)
-    queue = asyncio.Queue(maxsize=64)
-    cached = (media.config, *media.gop) if media.config else ()
+    queue = asyncio.Queue(maxsize=1 if device["platform"] == "ios" else 64)
+    cached = (
+        tuple(media.gop)
+        if device["platform"] == "ios"
+        else ((media.config, *media.gop) if media.config else ())
+    )
     media.viewers.add(queue)
     sender = receiver = None
     try:
@@ -1180,7 +1364,7 @@ async def video_producer(ws: WebSocket, node_id: str, serial: str):
     with db.engine.connect() as conn:
         device = db.one(
             conn,
-            "SELECT id FROM devices WHERE node_id=:n AND serial=:s AND adb_state IS NOT NULL",
+            "SELECT id,platform FROM devices WHERE node_id=:n AND serial=:s AND (adb_state IS NOT NULL OR platform='ios')",
             n=node_id,
             s=serial,
         )
@@ -1203,10 +1387,28 @@ async def video_producer(ws: WebSocket, node_id: str, serial: str):
         await media.demand()
         while True:
             message = await ws.receive()
+            if media.producer is not ws:
+                break
             if message["type"] == "websocket.disconnect":
                 break
             if message.get("bytes") is not None:
                 packet = message["bytes"]
+                if device["platform"] == "ios":
+                    from kraken_ios.mjpeg import decode_frame
+
+                    try:
+                        decode_frame(packet)
+                    except ValueError:
+                        await ws.close(code=1008)
+                        break
+                    media.config = None
+                    media.gop = [packet]
+                    # Independent JPEGs allow dropping older frames for slow viewers.
+                    for viewer in tuple(media.viewers):
+                        if viewer.full():
+                            viewer.get_nowait()
+                        viewer.put_nowait(packet)
+                    continue
                 if (
                     len(packet) < 12
                     or len(packet) > 2_000_000

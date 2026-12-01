@@ -250,12 +250,17 @@ export function DevicesPage() {
               </div>
             </div>
             <dl className="detail-facts no-padding">
-              {current.adb_state && (
+              {(current.adb_state || current.platform === "ios") && (
                 <>
                   <div>
-                    <dt>ADB 型号 / 产品</dt>
+                    <dt>
+                      {current.platform === "ios"
+                        ? "iOS 型号 / 系统版本"
+                        : "ADB 型号 / 产品"}
+                    </dt>
                     <dd>
-                      {current.adb_model ?? "—"} / {current.adb_product ?? "—"}
+                      {current.device_model ?? current.adb_model ?? "—"} /{" "}
+                      {current.os_version ?? current.adb_product ?? "—"}
                     </dd>
                   </div>
                   <div>
@@ -308,7 +313,7 @@ export function DevicesPage() {
                 <dd>{current.generation}</dd>
               </div>
             </dl>
-            {current.adb_state && (
+            {(current.adb_state || current.platform === "ios") && (
               <Button
                 type="primary"
                 href={`#/devices/${current.id}/remote?node=${encodeURIComponent(node)}`}
@@ -349,12 +354,19 @@ export function RemoteDevicePage({ id }: { id: string }) {
             : "查看和操作已连接的设备。"
         }
       />
-      {device?.adb_state ? (
+      {device && (device.adb_state || device.platform === "ios") ? (
         <section className="panel remote-device-panel">
-          <RemoteControl id={device.id} serial={device.serial} />
+          {device.observation_reason && (
+            <p role="status">{device.observation_reason}</p>
+          )}
+          <RemoteControl
+            id={device.id}
+            serial={device.serial}
+            platform={device.platform}
+          />
         </section>
       ) : (
-        <NoData text={device ? "该设备尚无 ADB 状态" : "未找到该设备"} />
+        <NoData text={device ? "该设备尚无真机采集状态" : "未找到该设备"} />
       )}
     </>
   );
@@ -363,9 +375,20 @@ export function RemoteDevicePage({ id }: { id: string }) {
 export function NodesPage() {
   const { data } = usePlatform();
   const [search, setSearch] = useState("");
+  const [platform, setPlatform] = useState("all");
+  const platformLabels: Record<string, string> = {
+    android: "Android",
+    ios: "iOS",
+    browser: "Browser",
+  };
   if (!data) return null;
   const nodes = data.nodes
-    .filter((n) => n.id.toLowerCase().includes(search.toLowerCase()))
+    .filter(
+      (n) =>
+        n.id.toLowerCase().includes(search.toLowerCase()) &&
+        (platform === "all" ||
+          n.platforms?.includes(platform as "android" | "ios" | "browser")),
+    )
     .sort((a, b) => Number(online(b)) - Number(online(a)));
   return (
     <>
@@ -390,6 +413,19 @@ export function NodesPage() {
             onChange={(e) => setSearch(e.target.value)}
             allowClear
           />
+          <Select
+            aria-label="节点执行平台"
+            value={platform}
+            onChange={setPlatform}
+            style={{ minWidth: 160 }}
+            options={[
+              { value: "all", label: "全部平台" },
+              ...Object.entries(platformLabels).map(([value, label]) => ({
+                value,
+                label,
+              })),
+            ]}
+          />
           <span className="filter-summary">{nodes.length} 个节点</span>
         </div>
         <div className="nodes-grid">
@@ -408,8 +444,8 @@ export function NodesPage() {
                   <div>
                     <h2>{n.id}</h2>
                     <p>
-                      {n.capabilities.includes("adb_inventory")
-                        ? "ADB 采集节点"
+                      {n.capabilities.includes("simulator")
+                        ? "模拟节点"
                         : "执行节点"}
                     </p>
                   </div>
@@ -421,7 +457,7 @@ export function NodesPage() {
                 <div className="node-stats">
                   <div>
                     <strong>{devices.length}</strong>
-                    <span>已注册设备</span>
+                    <span>已注册资源</span>
                   </div>
                   <div>
                     <strong>{held}</strong>
@@ -433,7 +469,7 @@ export function NodesPage() {
                   </div>
                 </div>
                 <div className="node-load-label">
-                  <span>设备占用</span>
+                  <span>资源占用</span>
                   <span>
                     {held} / {devices.length}
                   </span>
@@ -451,12 +487,12 @@ export function NodesPage() {
                     <dd>{time(n.last_seen)}</dd>
                   </div>
                   <div>
-                    <dt>已声明能力</dt>
+                    <dt>支持平台</dt>
                     <dd className="tags">
-                      {n.capabilities.length
-                        ? n.capabilities.map((c) => (
+                      {n.platforms?.length
+                        ? n.platforms.map((c) => (
                             <span className="neutral-tag" key={c}>
-                              {c}
+                              {platformLabels[c]}
                             </span>
                           ))
                         : "未声明"}
@@ -467,7 +503,7 @@ export function NodesPage() {
                   className="node-card-footer"
                   href={`#/devices?node=${encodeURIComponent(n.id)}`}
                 >
-                  查看节点设备 <Icon name="arrow" size={16} />
+                  查看节点资源 <Icon name="arrow" size={16} />
                 </a>
               </article>
             );

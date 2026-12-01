@@ -34,7 +34,7 @@ import { usePlatform } from "../state";
 
 function attemptReason(attempt: TaskAttempt): string {
   if (attempt.reason === "Simulation only; no App/OS assertion executed")
-    return "本次为模拟执行，未执行真实 App 或 Android OS 断言。";
+    return "本次为模拟执行，未执行真实 App 或操作系统断言。";
   if (attempt.reason.trim()) return engineText(attempt.reason);
   if (attempt.state === "needs_recovery")
     return "执行需要恢复，但节点未上报具体原因。请检查节点与 执行引擎 日志。";
@@ -165,10 +165,12 @@ export function ExecutionPage({ id }: { id: string }) {
   };
   const config = run.task_snapshot?.configuration as
     | {
+        auto_assign?: boolean;
         max_retries?: number;
         execution_order?: string;
         max_parallel?: number;
         target_device_id?: string;
+        browser?: { url: string; engine: string };
       }
     | undefined;
   return (
@@ -223,7 +225,7 @@ export function ExecutionPage({ id }: { id: string }) {
           模型：
           {run.task_snapshot?.model
             ? `${(run.task_snapshot.model as { name: string }).name} · v${(run.task_snapshot.model as { revision: number }).revision}`
-            : config?.target_device_id
+            : config?.auto_assign || config?.target_device_id || config?.browser
               ? "节点 执行引擎模型"
               : "未配置（模拟执行）"}
         </span>
@@ -480,7 +482,9 @@ function AttemptView({ attempt }: { attempt: TaskAttempt }) {
           </Panel>
         </div>
       </div>
-      <DeviceDiagnosticsPanel attempt={attempt} />
+      {attempt.snapshot?.device_platform !== "browser" && (
+        <DeviceDiagnosticsPanel attempt={attempt} />
+      )}
     </>
   );
 }
@@ -524,7 +528,10 @@ function ExecutionEvidence({ attempt }: { attempt: TaskAttempt }) {
         </div>
       ) : (
         <div className="panel-body execution-evidence">
-          <QualityEvidence attemptId={attempt.id} checks={report?.quality_checks || []} />
+          <QualityEvidence
+            attemptId={attempt.id}
+            checks={report?.quality_checks || []}
+          />
           {report?.visual_version && report.steps?.length ? (
             <StepTimeline attemptId={attempt.id} steps={report.steps} />
           ) : (
@@ -537,6 +544,19 @@ function ExecutionEvidence({ attempt }: { attempt: TaskAttempt }) {
                     : evidenceEmptyText(attempt)
               }
             />
+          )}
+          {Boolean(report?.browser_diagnostics?.length) && (
+            <details className="execution-raw-evidence">
+              <summary>
+                浏览器诊断（{report?.browser_diagnostics?.length}）
+              </summary>
+              <p>
+                控制台与网络异常作为诊断线索，测试结论仍以预期结果的核验为准。
+              </p>
+              <pre>
+                {engineText(report?.browser_diagnostics?.join("\n") ?? "")}
+              </pre>
+            </details>
           )}
           {(report?.startup_log ||
             report?.case_result ||

@@ -42,7 +42,7 @@ export const navTitles: Record<Section, string> = {
   reports: "测试报告",
   settings: "平台设置",
   models: "模型配置",
-  catalogs: "基础数据",
+  catalogs: "应用与模块",
 };
 export function parseRoute(): Route {
   const [path, search] = window.location.hash.slice(1).split("?");

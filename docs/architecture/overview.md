@@ -1,6 +1,6 @@
 # Kraken 架构概览
 
-Kraken 是面向 Android OS 与 App 的 UI 测试控制面。Web、控制面和节点代理位于本仓库；执行引擎、ADB、scrcpy 以及可选效果检测服务由部署者单独提供。
+Kraken 是面向应用的 UI 测试控制面，操作系统也作为应用管理。应用下使用树级模块组织用例，用例标注 Android、iOS 或浏览器执行平台；浏览器用例通过 Playwright 独立会话执行，控制面以节点槽位调度。应用归属迁移与存储规则见 [应用与模块说明](../runbooks/application-modules.md)。Web、控制面和节点代理位于本仓库；执行引擎、ADB、scrcpy 以及可选效果检测服务由部署者单独提供。
 
 ## 组件
 
@@ -36,3 +36,7 @@ Kraken 是面向 Android OS 与 App 的 UI 测试控制面。Web、控制面和�
 自动证据过期清理、跨主机高可用和实际多设备容量需要继续实现或专项验证。模拟结果不代表真机断言通过；检测模型需用独立样本校准后再作为质量门禁。
 
 更详细的事务与协议语义见[领域模型与节点协议](domain-protocol.md)，恢复和升级见[节点运行](../runbooks/node-runtime.md)。
+
+浏览器节点、会话隔离、恢复与证据边界见 [浏览器执行说明](../runbooks/browser-node.md)。
+
+节点多平台能力上报、按用例平台调度及统一执行通道见 [统一节点说明](../runbooks/host-node.md)。

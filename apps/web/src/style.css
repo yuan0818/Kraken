@@ -2929,3 +2929,12 @@ svg {
 .quality-findings { max-height:420px; overflow:auto; }
 .quality-check details { overflow-wrap:anywhere; color:#71809c; font-size:12px; }
 @media(max-width:850px) { .quality-check-content { grid-template-columns:1fr; } }
+
+.case-library-layout { display:grid; grid-template-columns:250px minmax(0,1fr); gap:20px; align-items:start; }
+.module-sidebar { background:white; border:1px solid var(--border, #e5eaf2); border-radius:12px; padding:20px 14px; display:flex; flex-direction:column; gap:16px; min-width:0; }
+.module-sidebar .ant-tree { max-height:65vh; overflow:auto; }
+.module-sidebar .ant-tree-title { overflow-wrap:anywhere; }
+.case-library-content { min-width:0; }
+.module-move-fields { display:flex; flex-direction:column; gap:16px; }
+.task-picker-layout { display:grid; grid-template-columns:220px minmax(0,1fr); gap:16px; }
+@media(max-width:1000px) { .case-library-layout, .task-picker-layout { grid-template-columns:1fr; } .module-sidebar .ant-tree { max-height:240px; } }

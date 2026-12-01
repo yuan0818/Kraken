@@ -5,13 +5,14 @@ requires-python = ">=3.12,<3.15"
 dependencies = ["platform-control-plane", "platform-node-agent"]
 
 [tool.uv.workspace]
-members = ["apps/control-plane", "apps/node-agent", "packages/contracts", "packages/identity"]
+members = ["apps/control-plane", "apps/node-agent", "packages/contracts", "packages/identity", "packages/ios-device"]
 
 [tool.uv.sources]
 platform-control-plane = { workspace = true }
 platform-node-agent = { workspace = true }
 platform-contracts = { workspace = true }
 platform-identity = { workspace = true }
+kraken-ios-device = { workspace = true }
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1", "httpx>=0.28,<1"]

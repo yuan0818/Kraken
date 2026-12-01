@@ -28,7 +28,8 @@ from platform_contracts.models import Command
 
 
 class PhysicalWorker:
-    def __init__(self, runtime, native, node, serial, control=None):
+    def __init__(self, runtime, native, node, serial, control=None, platform="android"):
+        self.platform = platform
         self.runtime, self.native = runtime, native
         self.spool = runtime.spool
         self.jobs = {}
@@ -47,6 +48,8 @@ class PhysicalWorker:
         )
 
     def start_diagnostics(self, cmd, *, resumed=False):
+        if self.platform != "android":
+            return  # Android logcat does not apply to other execution backends.
         self.captures[str(cmd.attempt_id)] = (cmd, IncidentCapture(self.serial, resumed=resumed))
 
     def drain_diagnostics(self):
@@ -141,7 +144,12 @@ class PhysicalWorker:
 
     def process(self, job, device):
         cmd = Command.model_validate(job["command"])
-        if cmd.node_id != self.node or cmd.simulation or cmd.serial != self.serial:
+        if (
+            cmd.node_id != self.node
+            or cmd.simulation
+            or cmd.serial != self.serial
+            or cmd.device_platform != self.platform
+        ):
             raise ValueError("Command does not match this physical node")
         if cmd.command_id in self.handled or str(cmd.attempt_id) in self.finished:
             return
@@ -231,7 +239,7 @@ class PhysicalWorker:
         device = self.native.device(self.serial)
         if not device or device["state"] != "device":
             self.finish(
-                cmd, terminal_kind, clean=False, why=f"会话 {attempt} 已结束，手机尚未恢复在线"
+                cmd, terminal_kind, clean=False, why=f"会话 {attempt} 已结束，执行资源尚未恢复在线"
             )
             return
         if device.get("is_busy") is not False:
@@ -291,7 +299,8 @@ class PhysicalWorker:
                 logging.warning("Reconciling attempt %s (%s)", attempt, type(exc).__name__)
 
 
-async def run_worker(serial):
+async def run_worker(serial, platform="android"):
+    os.environ["NODE_DEVICE_PLATFORM"] = platform
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
     node = os.environ["NODE_ID"]
     base = platform_url()
@@ -310,7 +319,12 @@ async def run_worker(serial):
         ):
             runtime = RuntimeClient(control, node, spool)
             native = Artemis(engine)
-            worker = PhysicalWorker(runtime, native, node, serial, control)
+            worker = PhysicalWorker(runtime, native, node, serial, control, platform)
+            ios = None
+            if platform == "ios":
+                from kraken_ios import AppiumDevice
+
+                ios = AppiumDevice(serial)
             if os.getenv("ARTEMIS_PYTHON") and os.getenv("ARTEMIS_ROOT"):
                 warm_input(serial)
             next_refresh = 0.0
@@ -325,10 +339,44 @@ async def run_worker(serial):
                     next_refresh = time.monotonic() + 1
                     runtime.online = False
                     try:
-                        observation = inspect_device(node, serial)
+                        if ios:
+                            from node_agent.devices.ios import observation as ios_observation
+
+                            # Recover central ownership before any session creation, including restart.
+                            control.post(
+                                "/api/nodes/ios-inventory",
+                                json={
+                                    "node_id": node,
+                                    "serial": serial,
+                                    "state": "unavailable",
+                                    "reason": "正在核对设备会话",
+                                },
+                            ).raise_for_status()
+                            worker.recover(runtime.refresh())
+                            try:
+                                try:
+                                    ios.attach()
+                                except Exception:
+                                    if worker.jobs or (device and device.get("is_busy")):
+                                        raise
+                                    caps = (
+                                        json.loads(
+                                            Path(os.environ["IOS_CAPABILITIES_FILE"]).read_text()
+                                        )
+                                        if os.getenv("IOS_CAPABILITIES_FILE")
+                                        else {}
+                                    )
+                                    ios.start(caps)
+                                observation = ios_observation(node, serial, ios)
+                            except Exception as exc:
+                                observation = ios_observation(node, serial, ios, error=exc)
+                            endpoint = "/api/nodes/ios-inventory"
+                        else:
+                            observation = inspect_device(node, serial)
+                            endpoint = "/api/nodes/adb-inventory"
                         # Register as unavailable before fetching authoritative runtime state.
                         control.post(
-                            "/api/nodes/adb-inventory",
+                            endpoint,
                             json={**observation.model_dump(), "artemis_state": "unavailable"},
                         ).raise_for_status()
                         worker.recover(runtime.refresh())
@@ -338,9 +386,17 @@ async def run_worker(serial):
                             and device["state"] == "device"
                             and device.get("is_busy") is False
                             else "busy"
+                            if device and device.get("is_busy")
+                            else "unavailable"
                         )
+                        if ios:
+                            try:
+                                if native.get("/api/run/defaults").get("ios_driver_version") != 1:
+                                    state = "unavailable"
+                            except httpx.HTTPError:
+                                state = "unavailable"
                         control.post(
-                            "/api/nodes/adb-inventory",
+                            endpoint,
                             json={**observation.model_dump(), "artemis_state": state},
                         ).raise_for_status()
                     except (httpx.HTTPError, ValueError) as exc:
@@ -358,8 +414,15 @@ async def run_worker(serial):
                     if action:
                         try:
                             if action["payload"]["kind"] != "frame":
-                                current = native.device(serial)
-                                if not current or current.get("is_busy") is not False:
+                                try:
+                                    current = native.device(serial)
+                                except httpx.HTTPError:
+                                    if not ios:
+                                        raise
+                                    current = None  # The engine's cross-process device lock still fences input.
+                                if (
+                                    not ios and (not current or current.get("is_busy") is not False)
+                                ) or (ios and current and current.get("is_busy")):
                                     raise RuntimeError("执行引擎正在占用设备")
                             result = perform(serial, action["payload"])
                         except Exception as exc:
@@ -389,9 +452,16 @@ async def run_worker(serial):
                     group.create_task(
                         upload_execution_reports(spool, base, node, str(engine.base_url))
                     )
-                    group.create_task(video_transport(base, node, serial))
+                    if ios:
+                        from node_agent.devices.ios import ios_video_transport
+
+                        group.create_task(ios_video_transport(base, node, serial))
+                    else:
+                        group.create_task(video_transport(base, node, serial))
             finally:
                 worker.close()
+                if ios:
+                    ios.close()  # Keep WDA/session alive for recovery; do not kill an active test.
     finally:
         owner.close()
 
@@ -399,8 +469,10 @@ async def run_worker(serial):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
+    parser.add_argument("--platform", choices=["android", "ios"], default="android")
     logging.basicConfig(level=logging.WARNING)
-    asyncio.run(run_worker(parser.parse_args().serial))
+    args = parser.parse_args()
+    asyncio.run(run_worker(args.serial, args.platform))
 
 
 if __name__ == "__main__":

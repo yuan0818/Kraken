@@ -47,7 +47,12 @@ export function CaseEditorPage() {
         <NoData text={item ? "未找到指定的用例版本" : "未找到该用例"} />
       </>
     );
-  const target = route.query.get("target") === "app" ? "app" : "android_os";
+  const target =
+    route.query.get("target") === "app"
+      ? "app"
+      : route.query.get("target") === "ios_os"
+        ? "ios_os"
+        : "android_os";
   return (
     <CaseEditor
       key={`${id ?? "new"}:${route.version ?? ""}:${target}`}
@@ -69,14 +74,20 @@ function CaseEditor({
   target,
   backHref,
 }: {
-  item?: { id: string; name: string; code: string };
+  item?: {
+    id: string;
+    name: string;
+    code: string;
+    app_id: string;
+    module_id?: string | null;
+  };
   seed?: Content;
   sourceVersionId?: string;
   latestVersionId?: string;
-  target: "app" | "android_os";
+  target: "app" | "android_os" | "ios_os";
   backHref: string;
 }) {
-  const { data, busy, mutate } = usePlatform();
+  const { data, busy, mutate, route } = usePlatform();
   const [form] = Form.useForm<EditorValues>();
   const [saving, setSaving] = useState(false);
   const createdCase = useRef<string | undefined>(undefined);
@@ -88,11 +99,20 @@ function CaseEditor({
     name: item?.name ?? "",
     code: item?.code ?? "",
     title: seed?.title ?? (item ? "修订版本" : "首次创建"),
-    target: seed?.target ?? target,
+    target: "app",
+    device_platform:
+      seed?.device_platform ??
+      (route.query.get("device_platform") as Content["device_platform"]) ??
+      (target === "ios_os" ? "ios" : "android"),
     purpose: seed?.purpose || seed?.title || "",
     preconditions: seed?.preconditions?.join("\n") ?? "",
-    module_id: seed?.module_id ?? undefined,
-    app_id: seed?.app_id ?? undefined,
+    module_id: item
+      ? (item.module_id ?? undefined)
+      : route.query.get("module_id") || undefined,
+    app_id:
+      item?.app_id || route.query.get("app_id") || seed?.app_id || undefined,
+    ios_version_ids: seed?.ios_version_ids ?? [],
+    browser_engines: seed?.browser_engines ?? [],
     android_version_ids: seed?.android_version_ids ?? [],
     app_version_ids: seed?.app_version_ids ?? [],
     device_model_ids: seed?.device_model_ids ?? [],
@@ -102,7 +122,7 @@ function CaseEditor({
     steps: seed?.steps_markdown ?? markdownFromItems(seed?.steps ?? []),
     assertions:
       seed?.assertions_markdown ?? markdownFromItems(seed?.assertions ?? []),
-    required_tags: seed?.required_tags ?? ["simulator"],
+    required_tags: seed?.required_tags ?? [],
   }));
   const save = async (values: EditorValues) => {
     const submittedFrom = window.location.hash;
@@ -112,27 +132,38 @@ function CaseEditor({
     setSaving(true);
     const content: Content = {
       case_code: "",
-      schema_version: 2,
+      schema_version: 3,
       purpose: values.purpose?.trim() ?? "",
       preconditions: (values.preconditions ?? "")
         .split("\n")
         .map((s) => s.trim())
         .filter(Boolean),
       module_id: values.module_id,
-      app_id: values.target === "app" ? values.app_id : null,
+      app_id: values.app_id,
       android_version_ids:
-        values.target === "android_os"
+        values.device_platform === "android"
           ? (values.android_version_ids ?? [])
           : [],
-      app_version_ids:
-        values.target === "app" ? (values.app_version_ids ?? []) : [],
-      device_model_ids: values.device_model_ids ?? [],
+      app_version_ids: values.app_version_ids ?? [],
+      device_model_ids:
+        values.device_platform === "browser"
+          ? []
+          : (values.device_model_ids ?? []),
+      ios_version_ids:
+        values.device_platform === "ios" ? (values.ios_version_ids ?? []) : [],
+      browser_engines:
+        values.device_platform === "browser"
+          ? (values.browser_engines ?? [])
+          : [],
       chip_platform_ids:
-        values.target === "android_os" ? (values.chip_platform_ids ?? []) : [],
+        values.device_platform === "android"
+          ? (values.chip_platform_ids ?? [])
+          : [],
       level: values.level,
       status: values.status,
       title: values.title.trim(),
-      target: values.target,
+      target: "app",
+      device_platform: values.device_platform,
       steps: stepsChanged ? markdownItems(values.steps) : original.steps,
       assertions: assertionsChanged
         ? markdownItems(values.assertions)
@@ -172,7 +203,9 @@ function CaseEditor({
       void message.success(
         item
           ? "修改已保存为新版本，Stable 保持不变"
-          : "新版本已保存，设为 Stable 后可执行",
+          : values.device_platform === "browser"
+            ? "浏览器用例已保存，设为 Stable 后可在浏览器任务中执行"
+            : "新版本已保存，设为 Stable 后可执行",
       );
     }
   };
@@ -209,11 +242,11 @@ function CaseEditor({
           requiredMark="optional"
           disabled={saving}
           onValuesChange={(changed) => {
-            if (changed.target)
+            if (changed.device_platform)
               form.setFieldsValue({
-                module_id: undefined,
-                app_id: undefined,
-                app_version_ids: [],
+                ios_version_ids: [],
+                browser_engines: [],
+                device_model_ids: [],
                 android_version_ids: [],
                 chip_platform_ids: [],
               });

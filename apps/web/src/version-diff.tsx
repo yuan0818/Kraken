@@ -5,15 +5,17 @@ import { caseStatuses, snapshotLabel } from "./case-model";
 import { shortId } from "./ui";
 
 const fields: [keyof Content, string][] = [
-  ["target", "被测对象"],
-  ["app_id", "App"],
+  ["device_platform", "执行平台"],
+  ["app_id", "应用"],
   ["module_id", "模块"],
   ["purpose", "测试目的"],
   ["preconditions", "前置条件"],
   ["steps", "步骤"],
   ["assertions", "预期结果"],
   ["android_version_ids", "Android 版本"],
-  ["app_version_ids", "App 版本"],
+  ["ios_version_ids", "iOS 版本"],
+  ["browser_engines", "浏览器种类"],
+  ["app_version_ids", "应用版本"],
   ["device_model_ids", "适用机型"],
   ["chip_platform_ids", "芯片平台"],
   ["level", "级别"],
@@ -31,7 +33,8 @@ function value(
     return content.assertions_markdown;
   const raw = content[key];
   if (raw === undefined || raw === null) return "";
-  if (key === "target") return raw === "app" ? "App" : "Android OS";
+  if (key === "target")
+    return raw === "app" ? "应用" : raw === "ios_os" ? "iOS" : "Android OS";
   if (key === "status") return caseStatuses[raw as keyof typeof caseStatuses];
   if (key.endsWith("_id")) return snapshotLabel(content, String(raw));
   if (Array.isArray(raw)) {

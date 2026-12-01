@@ -7,6 +7,9 @@ import {
   Segmented,
   Table,
   App as AntApp,
+  Modal,
+  TreeSelect,
+  Checkbox,
 } from "antd";
 import {
   api,
@@ -24,31 +27,9 @@ import {
   shortId,
   time,
 } from "../ui";
-import { caseStatuses, levels, snapshotLabel } from "../case-model";
+import { caseStatuses, levels, platformOptions } from "../case-model";
+import { ModuleTree, moduleNodes, modulePath } from "../module-tree";
 import { VersionComparison } from "../version-diff";
-
-type Filters = {
-  q?: string;
-  code?: string;
-  purpose?: string;
-  module_id?: string;
-  app_id?: string;
-  level?: string;
-  status?: string;
-  android_version_id?: string;
-  app_version_id?: string;
-};
-const filterKeys = [
-  "q",
-  "code",
-  "purpose",
-  "module_id",
-  "app_id",
-  "level",
-  "status",
-  "android_version_id",
-  "app_version_id",
-] as const;
 
 function editCaseHref(id: string, version?: string | null, back?: string) {
   const params = new URLSearchParams();
@@ -56,44 +37,42 @@ function editCaseHref(id: string, version?: string | null, back?: string) {
   if (back) params.set("back", back);
   return `#/cases/${id}/edit${params.size ? `?${params}` : ""}`;
 }
-
 export function CasesPage() {
-  const { data, busy, route, setTaskCase } = usePlatform();
-  const [target, setTarget] = useState(() => {
-    const value = route.query.get("target");
-    return value === "app" || value === "android_os" ? value : "all";
-  });
-  const [filters, setFilters] = useState<Filters>(() =>
-    Object.fromEntries(
-      filterKeys.map((key) => [key, route.query.get(key) ?? undefined]),
-    ),
+  const { data, route, busy, mutate, setTaskCase } = usePlatform();
+  const { message } = AntApp.useApp();
+  const [filters, setFilters] = useState<Record<string, string>>(() =>
+    Object.fromEntries(route.query),
   );
-  const [page, setPage] = useState(() =>
-    Math.max(1, Number.parseInt(route.query.get("page") ?? "", 10) || 1),
-  );
+  const [page, setPage] = useState(1);
   const [result, setResult] = useState<CaseSearchPage>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
-  const params = new URLSearchParams({ page: String(page), page_size: "10" });
-  if (target !== "all") params.set("target", target);
-  Object.entries(filters).forEach(([k, v]) => {
-    if (v) params.set(k, v);
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<CaseListRecord[]>([]);
+  const [moving, setMoving] = useState(false);
+  const [moveApp, setMoveApp] = useState<string>();
+  const [moveModule, setMoveModule] = useState<string>();
+  const catalogs = data?.catalogs ?? [];
+  const params = new URLSearchParams({
+    ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
+    page: String(page),
+    page_size: "10",
   });
-  const query = params.toString();
-  const backParams = new URLSearchParams(params);
-  backParams.delete("page_size");
-  if (page === 1) backParams.delete("page");
-  const back = backParams.size ? `/cases?${backParams}` : "/cases";
-  const revision = `${data?.versions.length}:${data?.cases.map((c) => c.stable_version_id).join(",")}`;
+  const query = params.toString(),
+    back = `/cases?${query}`;
+  const dataRevision = JSON.stringify([
+    data?.cases,
+    data?.versions.length,
+    catalogs,
+  ]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     const timer = setTimeout(() => {
       api
         .searchCases(query, controller.signal)
-        .then((value) => {
-          setResult(value);
+        .then((r) => {
+          setResult(r);
           setError("");
         })
         .catch((e) => {
@@ -102,393 +81,359 @@ export function CasesPage() {
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false);
         });
-    }, 220);
+    }, 180);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, revision, retry]);
-  if (!data) return null;
-  const catalogs = data.catalogs ?? [];
-  const update = (key: keyof Filters, value?: string) => {
+  }, [query, dataRevision, revision]);
+  const update = (key: string, value?: string) => {
+    setFilters((old) => ({ ...old, [key]: value ?? "" }));
     setPage(1);
-    setFilters((old) => ({ ...old, [key]: value }));
+    setSelected([]);
   };
-  const names = (kind: string, parent?: string) =>
+  const options = (kind: string) =>
     catalogs
-      .filter((c) => c.kind === kind && (!parent || c.parent_id === parent))
-      .map((c) => ({
-        value: c.id,
-        label: c.name + (c.enabled ? "" : "（已停用）"),
-      }));
-  const modules = catalogs
-    .filter((c) =>
-      target === "android_os"
-        ? c.kind === "system_module"
-        : target === "app"
-          ? c.kind === "app_module" &&
-            (!filters.app_id || c.parent_id === filters.app_id)
-          : ["system_module", "app_module"].includes(c.kind),
-    )
-    .map((c) => ({
-      value: c.id,
-      label:
-        c.kind === "app_module"
-          ? `${catalogs.find((a) => a.id === c.parent_id)?.name ?? "App"} / ${c.name}`
-          : c.name,
-    }));
+      .filter(
+        (c) =>
+          c.kind === kind &&
+          (kind !== "app_version" ||
+            !filters.app_id ||
+            c.parent_id === filters.app_id),
+      )
+      .map((c) => ({ value: c.id, label: c.name }));
+  const move = async () => {
+    if (!moveApp) return;
+    const value = await mutate(() =>
+      api.moveCases({
+        case_ids: selected.map((c) => c.id),
+        app_id: moveApp,
+        module_id: moveModule ?? null,
+        expected_revisions: Object.fromEntries(
+          selected.map((c) => [c.id, c.organization_revision]),
+        ),
+      }),
+    );
+    if (value) {
+      setMoving(false);
+      setSelected([]);
+      setRevision((v) => v + 1);
+      void message.success("用例已移动，内容版本与 Stable 保持不变");
+    }
+  };
+  if (!data) return null;
   return (
     <>
       <PageHeading
         eyebrow="TEST LIBRARY"
         title="用例管理"
-        description="管理结构化测试用例与适用范围，所有内容变更均保留为新版本。"
+        description="按应用和模块组织用例，内容版本与执行平台独立管理。"
         actions={
           <>
             <Button href="#/imports">Excel 导入</Button>
-            <Button href="#/catalogs" icon={<Icon name="layers" />}>
-              管理基础数据
-            </Button>
+            <Button href="#/catalogs">管理应用与模块</Button>
             <Button
               type="primary"
-              icon={<Icon name="plus" />}
-              href={`#/cases/new?${new URLSearchParams({ target: target === "app" ? "app" : "android_os", back })}`}
               disabled={busy}
+              href={`#/cases/new?${new URLSearchParams({ app_id: filters.app_id ?? "", module_id: filters.module_id ?? "", device_platform: filters.device_platform || "android", back })}`}
             >
               新建用例
             </Button>
           </>
         }
       />
-      <section className="panel list-panel">
-        <div className="list-tabs">
-          <Segmented
-            aria-label="被测对象筛选"
-            value={target}
-            onChange={(value) => {
-              setTarget(value);
-              setFilters({});
-              setPage(1);
-            }}
-            options={[
-              { label: "全部用例", value: "all" },
-              { label: "Android OS", value: "android_os" },
-              { label: "App", value: "app" },
-            ]}
-          />
-          <span className="muted">按最新编写版本检索 · 执行读取 Stable</span>
-        </div>
-        <div className="case-search-grid">
-          <div className="search-field">
-            <span>编号</span>
-            <Input
-              aria-label="检索编号"
-              placeholder="输入用例编号"
-              value={filters.code ?? ""}
-              onChange={(e) => update("code", e.target.value)}
-              allowClear
+      <div className="case-library-layout">
+        <ModuleTree
+          catalogs={catalogs}
+          appId={filters.app_id || undefined}
+          moduleId={filters.module_id || undefined}
+          unclassified={filters.unclassified === "true"}
+          onChange={(app, module, unclassified) => {
+            setFilters((old) => ({
+              ...old,
+              app_id: app ?? "",
+              module_id: module ?? "",
+              unclassified: unclassified ? "true" : "",
+              app_version_id: "",
+            }));
+            setPage(1);
+            setSelected([]);
+          }}
+        />
+        <section className="panel list-panel case-library-content">
+          <div className="list-tabs">
+            <Segmented
+              aria-label="执行平台筛选"
+              value={filters.device_platform || "all"}
+              options={[
+                { value: "all", label: "全部平台" },
+                ...platformOptions,
+              ]}
+              onChange={(v) => {
+                setFilters((old) => ({
+                  ...old,
+                  device_platform: v === "all" ? "" : v,
+                  android_version_id: "",
+                }));
+                setPage(1);
+                setSelected([]);
+              }}
             />
+            <Checkbox
+              checked={filters.include_descendants !== "false"}
+              onChange={(e) =>
+                update("include_descendants", String(e.target.checked))
+              }
+            >
+              包含子模块
+            </Checkbox>
           </div>
-          <div className="search-field">
-            <span>模块</span>
-            <Select
-              aria-label="检索模块"
-              placeholder="全部模块"
-              value={filters.module_id}
-              onChange={(v) => update("module_id", v)}
-              options={modules}
-              allowClear
-              showSearch
-              optionFilterProp="label"
-            />
-          </div>
-          <div className="search-field">
-            <span>级别</span>
-            <Select
-              aria-label="检索级别"
-              placeholder="全部级别"
-              value={filters.level}
-              onChange={(v) => update("level", v)}
-              options={levels.map((v) => ({ value: v, label: v }))}
-              allowClear
-            />
-          </div>
-          <div className="search-field">
-            <span>状态</span>
-            <Select
-              aria-label="检索状态"
-              placeholder="全部状态"
-              value={filters.status}
-              onChange={(v) => update("status", v)}
-              options={Object.entries(caseStatuses).map(([value, label]) => ({
-                value,
-                label,
-              }))}
-              allowClear
-            />
-          </div>
-          <div className="search-field search-wide">
-            <span>测试目的</span>
-            <Input
-              aria-label="检索测试目的"
-              placeholder="输入测试目的关键词"
-              value={filters.purpose ?? ""}
-              onChange={(e) => update("purpose", e.target.value)}
-              allowClear
-            />
-          </div>
-          {target === "app" ? (
-            <>
-              <div className="search-field">
-                <span>App</span>
-                <Select
-                  aria-label="检索 App"
-                  placeholder="全部 App"
-                  value={filters.app_id}
-                  onChange={(value) => {
-                    setPage(1);
-                    setFilters((old) => ({
-                      ...old,
-                      app_id: value,
-                      module_id: undefined,
-                      app_version_id: undefined,
-                    }));
-                  }}
-                  options={names("application")}
+          <div className="case-search-grid">
+            {[
+              ["code", "编号"],
+              ["q", "名称或关键词"],
+              ["purpose", "测试目的"],
+            ].map(([key, label]) => (
+              <div className="search-field" key={key}>
+                <span>{label}</span>
+                <Input
+                  aria-label={`检索${label}`}
+                  value={filters[key]}
                   allowClear
-                  showSearch
-                  optionFilterProp="label"
+                  placeholder={label}
+                  onChange={(e) => update(key, e.target.value)}
                 />
               </div>
-              <div className="search-field">
-                <span>App 版本</span>
-                <Select
-                  aria-label="检索 App 版本"
-                  placeholder="全部 App 版本"
-                  value={filters.app_version_id}
-                  onChange={(v) => update("app_version_id", v)}
-                  options={catalogs
-                    .filter(
-                      (c) =>
-                        c.kind === "app_version" &&
-                        (!filters.app_id || c.parent_id === filters.app_id),
-                    )
-                    .map((c) => ({
-                      value: c.id,
-                      label: `${catalogs.find((a) => a.id === c.parent_id)?.name ?? ""} / ${c.name}`,
-                    }))}
-                  allowClear
-                  showSearch
-                  optionFilterProp="label"
-                />
-              </div>
-            </>
-          ) : (
+            ))}
             <div className="search-field">
-              <span>Android 版本</span>
+              <span>级别</span>
               <Select
-                aria-label="检索 Android 版本"
-                placeholder="全部 Android 版本"
-                value={filters.android_version_id}
-                onChange={(v) => update("android_version_id", v)}
-                options={names("android_version")}
+                aria-label="检索级别"
+                value={filters.level || undefined}
                 allowClear
-                showSearch
-                optionFilterProp="label"
+                placeholder="全部级别"
+                options={levels.map((value) => ({ value, label: value }))}
+                onChange={(v) => update("level", v)}
               />
             </div>
-          )}
-          <div className="search-field search-reset">
+            <div className="search-field">
+              <span>状态</span>
+              <Select
+                aria-label="检索状态"
+                value={filters.status || undefined}
+                allowClear
+                placeholder="全部状态"
+                options={Object.entries(caseStatuses).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+                onChange={(v) => update("status", v)}
+              />
+            </div>
+            <div className="search-field">
+              <span>应用版本</span>
+              <Select
+                value={filters.app_version_id || undefined}
+                allowClear
+                placeholder="不限应用版本"
+                options={options("app_version")}
+                onChange={(v) => update("app_version_id", v)}
+              />
+            </div>
+            {(!filters.device_platform ||
+              filters.device_platform === "android") && (
+              <div className="search-field">
+                <span>Android 版本</span>
+                <Select
+                  aria-label="检索 Android 版本"
+                  value={filters.android_version_id || undefined}
+                  allowClear
+                  placeholder="不限 Android 版本"
+                  options={options("android_version")}
+                  onChange={(v) => update("android_version_id", v)}
+                />
+              </div>
+            )}
             <Button
-              type="text"
               onClick={() => {
                 setFilters({});
                 setPage(1);
+                setSelected([]);
               }}
             >
               重置筛选
             </Button>
           </div>
-        </div>
-        <div className="case-search-summary">
-          <Input
-            aria-label="搜索用例"
-            prefix={<Icon name="search" size={16} />}
-            placeholder="搜索用例名称或关键词"
-            value={filters.q ?? ""}
-            onChange={(e) => update("q", e.target.value)}
-            allowClear
-          />
-          <span>
-            {loading ? "正在检索…" : `共 ${result?.total ?? 0} 个用例`}
-          </span>
-        </div>
-        {error && (
-          <Alert
-            type="error"
-            showIcon
-            message="用例检索失败"
-            description={error}
-            action={
-              <Button size="small" onClick={() => setRetry(retry + 1)}>
-                重试
-              </Button>
-            }
-          />
-        )}
-        <Table<CaseListRecord>
-          className="platform-table"
-          rowKey="id"
-          loading={loading}
-          dataSource={result?.items ?? []}
-          pagination={{
-            current: page,
-            pageSize: 10,
-            total: result?.total ?? 0,
-            onChange: setPage,
-            hideOnSinglePage: true,
-            showSizeChanger: false,
-          }}
-          scroll={{ x: 1100 }}
-          locale={{ emptyText: <NoData text="暂无符合条件的用例" /> }}
-          columns={[
-            {
-              title: "编号 / 用例",
-              width: 220,
-              render: (_, c) => (
-                <a
-                  className="entity-link"
-                  href={`#/cases/${c.id}${c.latest_version_id ? `?version=${c.latest_version_id}` : ""}`}
-                >
-                  <span className="entity-title">{c.name}</span>
-                  <span className="entity-sub mono">{c.code}</span>
-                </a>
-              ),
-            },
-            {
-              title: "测试目的",
-              width: 220,
-              render: (_, c) => (
-                <span className="case-purpose-cell">
-                  {c.latest_content?.purpose ||
-                    c.latest_content?.title ||
-                    "未填写"}
-                </span>
-              ),
-            },
-            {
-              title: "对象 / 模块",
-              width: 155,
-              render: (_, c) =>
-                c.latest_content ? (
+          <div className="filter-bar">
+            <span>共 {result?.total ?? 0} 个用例</span>
+            <Button
+              disabled={!selected.length || busy}
+              onClick={() => {
+                setMoveApp(filters.app_id || selected[0]?.app_id);
+                setMoveModule(undefined);
+                setMoving(true);
+              }}
+            >
+              移动所选 {selected.length || ""} 个用例
+            </Button>
+          </div>
+          {error && (
+            <Alert
+              type="error"
+              showIcon
+              message={error}
+              action={
+                <Button onClick={() => setRevision((v) => v + 1)}>重试</Button>
+              }
+            />
+          )}
+          <Table<CaseListRecord>
+            rowKey="id"
+            className="platform-table"
+            loading={loading}
+            dataSource={result?.items ?? []}
+            scroll={{ x: 1000 }}
+            rowSelection={{
+              selectedRowKeys: selected.map((c) => c.id),
+              onChange: (_, items) => setSelected(items),
+            }}
+            pagination={{
+              current: page,
+              pageSize: 10,
+              total: result?.total ?? 0,
+              showSizeChanger: false,
+              onChange: (p) => {
+                setPage(p);
+                setSelected([]);
+              },
+            }}
+            columns={[
+              {
+                title: "编号 / 用例",
+                width: 240,
+                render: (_, c) => (
+                  <a className="entity-link" href={`#/cases/${c.id}`}>
+                    <span className="entity-title">{c.name}</span>
+                    <span className="entity-sub mono">{c.code}</span>
+                  </a>
+                ),
+              },
+              {
+                title: "应用 / 模块",
+                width: 200,
+                render: (_, c) => (
                   <>
-                    <span className="object-label">
-                      {c.latest_content.target === "app"
-                        ? snapshotLabel(
-                            c.latest_content,
-                            c.latest_content.app_id,
-                          )
-                        : "Android OS"}
+                    <span>
+                      {catalogs.find((e) => e.id === c.app_id)?.name ??
+                        "待整理应用"}
                     </span>
                     <span className="cell-caption">
-                      {snapshotLabel(
-                        c.latest_content,
-                        c.latest_content.module_id,
-                      )}
+                      {modulePath(catalogs, c.module_id)}
                     </span>
                   </>
-                ) : (
-                  "—"
                 ),
-            },
-            {
-              title: "级别",
-              width: 66,
-              render: (_, c) => (
-                <span
-                  className={`priority priority-${c.latest_content?.level ?? "P2"}`}
-                >
-                  {c.latest_content?.level ?? "P2"}
-                </span>
-              ),
-            },
-            {
-              title: "状态",
-              width: 80,
-              render: (_, c) => (
-                <Status
-                  state={
-                    c.latest_content?.status === "active"
-                      ? "available"
-                      : "draft"
-                  }
-                  label={caseStatuses[c.latest_content?.status ?? "active"]}
-                />
-              ),
-            },
-            {
-              title: "Stable",
-              width: 100,
-              render: (_, c) =>
-                c.stable_version_id ? (
-                  <>
-                    <span className="stable-badge">已设置</span>
-                    <span className="cell-caption mono">
-                      {shortId(c.stable_version_id)}
-                    </span>
-                  </>
-                ) : (
-                  <span className="muted">未设置</span>
+              },
+              {
+                title: "平台",
+                width: 90,
+                render: (_, c) =>
+                  platformOptions.find(
+                    (p) =>
+                      p.value ===
+                      (c.latest_content?.device_platform ?? "android"),
+                  )?.label,
+              },
+              {
+                title: "测试目的",
+                width: 220,
+                render: (_, c) => (
+                  <span className="case-purpose-cell">
+                    {c.latest_content?.purpose ||
+                      c.latest_content?.title ||
+                      "未填写"}
+                  </span>
                 ),
-            },
-            {
-              title: "更新",
-              width: 110,
-              render: (_, c) => (
-                <span className="muted nowrap">
-                  {c.updated_at ? time(c.updated_at) : "—"}
-                </span>
-              ),
-            },
-            {
-              title: "操作",
-              width: 150,
-              fixed: "right",
-              render: (_, c) => (
-                <div className="table-actions">
-                  <a href={`#/cases/${c.id}`}>详情</a>
-                  <Button
-                    type="link"
-                    size="small"
-                    aria-label={`编辑用例 ${c.code}`}
-                    disabled={busy || loading || !!error}
-                    href={editCaseHref(c.id, c.latest_version_id, back)}
-                  >
-                    编辑
-                  </Button>
-                  <Button
-                    type="link"
-                    size="small"
-                    disabled={
-                      busy ||
-                      !c.latest_content ||
-                      c.latest_content.status !== "active"
-                    }
-                    onClick={() => setTaskCase(c.id)}
-                  >
-                    建任务
-                  </Button>
-                </div>
-              ),
-            },
-          ]}
-        />
-        <div className="panel-footnote">
-          <Icon name="layers" size={15} />
-          筛选条件组合生效。列表展示最新编写版本；Stable
-          仅在明确设置后切换，已有执行快照保持不变。
+              },
+              {
+                title: "级别",
+                width: 70,
+                render: (_, c) => c.latest_content?.level ?? "P2",
+              },
+              {
+                title: "状态",
+                width: 80,
+                render: (_, c) =>
+                  caseStatuses[c.latest_content?.status ?? "active"],
+              },
+              {
+                title: "Stable",
+                width: 90,
+                render: (_, c) => (c.stable_version_id ? "已设置" : "未设置"),
+              },
+              {
+                title: "操作",
+                width: 170,
+                fixed: "right",
+                render: (_, c) => (
+                  <div className="table-actions">
+                    <a href={`#/cases/${c.id}`}>详情</a>
+                    <a href={editCaseHref(c.id, c.latest_version_id, back)}>
+                      编辑
+                    </a>
+                    <Button
+                      type="link"
+                      size="small"
+                      disabled={busy || c.latest_content?.status !== "active"}
+                      onClick={() => setTaskCase(c.id)}
+                    >
+                      建任务
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+          />
+          <div className="panel-footnote">
+            归属调整不改变版本。执行开始时读取
+            Stable，并保存当时的应用和模块路径。
+          </div>
+        </section>
+      </div>
+      <Modal
+        centered
+        open={moving}
+        title="移动用例"
+        onCancel={() => !busy && setMoving(false)}
+        onOk={() => void move()}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: !moveApp }}
+        okText="移动"
+        cancelText="取消"
+      >
+        <p>移动 {selected.length} 个用例，保留版本历史和 Stable。</p>
+        <div className="module-move-fields">
+          <Select
+            aria-label="移动到应用"
+            value={moveApp}
+            options={options("application")}
+            onChange={(id) => {
+              setMoveApp(id);
+              setMoveModule(undefined);
+            }}
+          />
+          <TreeSelect
+            aria-label="移动到模块"
+            value={moveModule}
+            onChange={setMoveModule}
+            treeData={moduleNodes(catalogs, moveApp)}
+            treeDefaultExpandAll
+            allowClear
+            showSearch
+            treeNodeFilterProp="title"
+            placeholder="未分类"
+          />
         </div>
-      </section>
+      </Modal>
     </>
   );
 }
@@ -601,6 +546,11 @@ export function CaseDetailPage({ id }: { id: string }) {
                   </Button>
                 )}
               </div>
+              <p className="form-intro">
+                当前归属：
+                {data.catalogs.find((c) => c.id === item.app_id)?.name} /{" "}
+                {modulePath(data.catalogs, item.module_id)}
+              </p>
               <CaseBody content={version.content} code={item.code} />
               <VersionComparison
                 key={version.id}

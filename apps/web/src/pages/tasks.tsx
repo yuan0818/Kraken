@@ -28,7 +28,7 @@ import {
 } from "@kraken/api-client";
 import { navigate, usePlatform } from "../state";
 import { Back, Icon, NoData, PageHeading, shortId, time } from "../ui";
-import { snapshotLabel } from "../case-model";
+import { modulePath } from "../module-tree";
 import { TaskCasePicker } from "../task-case-picker";
 
 const defaultSchedule = {
@@ -215,7 +215,7 @@ export function TaskCreator() {
             { required: true, whitespace: true, message: "请输入任务名称" },
           ]}
         >
-          <Input maxLength={200} placeholder="例如：Android OS 每日回归" />
+          <Input maxLength={200} placeholder="例如：系统设置每日回归" />
         </Form.Item>
         <Form.Item label="任务说明" name="description">
           <Input.TextArea
@@ -854,10 +854,7 @@ export function TaskDetailPage({ id }: { id: string }) {
             {
               title: "模块",
               width: 150,
-              render: (_, r) =>
-                r.latest_content
-                  ? snapshotLabel(r.latest_content, r.latest_content.module_id)
-                  : "—",
+              render: (_, r) => modulePath(data?.catalogs ?? [], r.module_id),
             },
             {
               title: "测试目的",
@@ -937,26 +934,118 @@ export function TaskDetailPage({ id }: { id: string }) {
             <Select
               aria-label="执行设备"
               style={{ width: "100%" }}
-              value={c.target_device_id ?? "simulation"}
+              value={
+                c.browser
+                  ? "browser"
+                  : c.auto_assign
+                    ? "auto"
+                    : (c.target_device_id ?? "simulation")
+              }
               disabled={disabled}
               onChange={(v) =>
                 config({
-                  target_device_id: v === "simulation" ? null : v,
+                  auto_assign: v === "auto",
+                  target_device_id: ["simulation", "browser", "auto"].includes(
+                    v,
+                  )
+                    ? null
+                    : v,
+                  browser:
+                    v === "browser"
+                      ? (c.browser ?? {
+                          url: "",
+                          engine: "chromium",
+                          width: 1440,
+                          height: 900,
+                        })
+                      : null,
+                  ...(v === "browser" ? { quality_tools: [] } : {}),
                 })
               }
               options={[
                 { value: "simulation", label: "模拟执行" },
+                { value: "auto", label: "移动设备（按用例平台自动分配）" },
+                { value: "browser", label: "浏览器执行（自动分配节点）" },
                 ...(data?.devices
-                  .filter((d) => d.artemis_state)
+                  .filter((d) => d.artemis_state && d.platform !== "browser")
                   .map((d) => ({
                     value: d.id,
-                    label: d.serial + " · " + (d.adb_model ?? d.node_id),
+                    label:
+                      d.serial +
+                      " · " +
+                      (d.device_model ?? d.adb_model ?? d.node_id),
                   })) ?? []),
               ]}
             />
             <p>
-              {c.target_device_id ? "设备忙时排队。" : "验证平台任务流程。"}
+              {c.browser
+                ? "按用例标签分配空闲实例：headless 允许无头或有界面执行；未标记的用例仅使用有界面实例。每次执行创建独立浏览器会话。"
+                : c.auto_assign
+                  ? "根据用例的 Android / iOS 平台匹配在线节点，再分配符合条件的空闲设备。"
+                  : c.target_device_id
+                    ? "设备忙时排队。"
+                    : "验证平台任务流程。"}
             </p>
+            {c.browser && (
+              <Form layout="vertical">
+                <Form.Item label="浏览器入口地址" required>
+                  <Input
+                    aria-label="浏览器入口地址"
+                    placeholder="https://example.com"
+                    value={c.browser.url}
+                    disabled={disabled}
+                    onChange={(e) =>
+                      config({
+                        browser: { ...c.browser!, url: e.target.value },
+                      })
+                    }
+                  />
+                </Form.Item>
+                <Form.Item label="浏览器">
+                  <Select
+                    aria-label="浏览器引擎"
+                    value={c.browser.engine}
+                    disabled={disabled}
+                    options={[
+                      { value: "chromium", label: "Chromium" },
+                      { value: "firefox", label: "Firefox" },
+                      { value: "webkit", label: "WebKit" },
+                    ]}
+                    onChange={(engine) =>
+                      config({ browser: { ...c.browser!, engine } })
+                    }
+                  />
+                </Form.Item>
+                <Form.Item label="窗口宽度">
+                  <InputNumber
+                    aria-label="浏览器窗口宽度"
+                    min={320}
+                    max={3840}
+                    value={c.browser.width}
+                    disabled={disabled}
+                    onChange={(width) =>
+                      width && config({ browser: { ...c.browser!, width } })
+                    }
+                  />
+                </Form.Item>
+                <Form.Item label="窗口高度">
+                  <InputNumber
+                    aria-label="浏览器窗口高度"
+                    min={240}
+                    max={2160}
+                    value={c.browser.height}
+                    disabled={disabled}
+                    onChange={(height) =>
+                      height && config({ browser: { ...c.browser!, height } })
+                    }
+                  />
+                </Form.Item>
+                <p>
+                  节点需安装所选浏览器。会话隔离 Cookie
+                  和本地存储；业务账号与服务端数据请在用例中明确准备和清理。
+                </p>
+              </Form>
+            )}
             <h3>效果检测工具</h3>
             <Select
               mode="multiple"
@@ -964,7 +1053,7 @@ export function TaskDetailPage({ id }: { id: string }) {
               style={{ width: "100%" }}
               placeholder="按用例需要启用"
               value={c.quality_tools || []}
-              disabled={disabled}
+              disabled={disabled || !!c.browser}
               options={[
                 { value: "visual", label: "画面质量检测（FrameGuard）" },
                 { value: "audio", label: "声音质量检测（AudioGuard）" },
@@ -983,7 +1072,7 @@ export function TaskDetailPage({ id }: { id: string }) {
                   showSearch
                   optionFilterProp="label"
                   placeholder={
-                    c.target_device_id
+                    c.auto_assign || c.target_device_id || c.browser
                       ? "未选择（使用节点默认模型）"
                       : "选择要记录到批次的模型配置"
                   }
@@ -999,8 +1088,8 @@ export function TaskDetailPage({ id }: { id: string }) {
               </Form.Item>
               {modelError && <Alert type="error" message={modelError} />}
               <p>
-                {c.target_device_id
-                  ? "真机批次使用触发时选定的模型与凭据版本。后续配置修改仅影响新批次。"
+                {c.auto_assign || c.target_device_id || c.browser
+                  ? "执行批次使用触发时选定的模型与凭据版本。后续配置修改仅影响新批次。"
                   : "触发时记录所选模型版本和凭据版本。模拟批次不会调用模型。"}
               </p>
               <a href="#/models">管理模型配置</a>
@@ -1034,7 +1123,9 @@ export function TaskDetailPage({ id }: { id: string }) {
                 </Form.Item>
               )}
               <p className="muted">
-                每部设备独占。可用设备不足时排队，不超出此并发上限。
+                {c.browser
+                  ? "每个浏览器槽位独占。空闲槽位不足时排队，不超出此并发上限。"
+                  : "每部设备独占。可用设备不足时排队，不超出此并发上限。"}
               </p>
             </Form>
           </div>

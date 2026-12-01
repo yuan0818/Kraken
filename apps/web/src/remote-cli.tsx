@@ -9,6 +9,7 @@ type CommandRecord = {
   started_at: string | null;
   finished_at: string | null;
   result: {
+    screenshot?: { png: string };
     stdout?: string;
     stderr?: string;
     exit_code?: number;
@@ -29,15 +30,20 @@ const labels: Record<string, string> = {
 export function RemoteCli({
   id,
   serial,
+  platform = "android",
   enabled,
   busy,
   execute,
 }: {
   id: string;
   serial: string;
+  platform?: string;
   enabled: boolean;
   busy: boolean;
-  execute: (payload: { kind: "shell"; command: string }) => Promise<boolean>;
+  execute: (payload: {
+    kind: "shell" | "device_command";
+    command: string;
+  }) => Promise<boolean>;
 }) {
   const [command, setCommand] = useState("");
   const [page, setPage] = useState(1);
@@ -99,7 +105,12 @@ export function RemoteCli({
     setHistoryIndex(-1);
     setRefresh((n) => n + 1);
     try {
-      if (await execute({ kind: "shell", command: submitted }))
+      if (
+        await execute({
+          kind: platform === "ios" ? "device_command" : "shell",
+          command: submitted,
+        })
+      )
         setCommand((current) => (current === submitted ? "" : current));
     } finally {
       setRefresh((n) => n + 1);
@@ -112,7 +123,10 @@ export function RemoteCli({
         <strong>
           <span aria-hidden="true">&gt;_</span> Terminal
         </strong>
-        <span>{serial} · Android Shell</span>
+        <span>
+          {serial} ·{" "}
+          {platform === "ios" ? "iOS Device Commands" : "Android Shell"}
+        </span>
         <span className={enabled ? "terminal-connected" : "terminal-muted"}>
           {enabled ? "已获得控制权" : "只读"}
         </span>
@@ -153,7 +167,9 @@ export function RemoteCli({
         }}
       >
         <p className="terminal-muted">
-          Android Shell · 每条命令最多 15 秒 · 历史自动保存
+          {platform === "ios"
+            ? "device info · screen capture · app launch / terminate <bundle-id> · 历史自动保存"
+            : "Android Shell · 每条命令最多 15 秒 · 历史自动保存"}
         </p>
         {error && (
           <p role="alert" className="terminal-error">
@@ -203,6 +219,13 @@ export function RemoteCli({
             {item.result?.stdout && (
               <pre aria-label="命令标准输出">{item.result.stdout}</pre>
             )}
+            {item.result?.screenshot && (
+              <img
+                alt="命令截图"
+                style={{ maxWidth: "100%", maxHeight: 320 }}
+                src={"data:image/png;base64," + item.result.screenshot.png}
+              />
+            )}
             {item.result?.stderr && (
               <pre className="terminal-error" aria-label="命令错误输出">
                 {item.result.stderr}
@@ -223,7 +246,7 @@ export function RemoteCli({
         </span>
         <textarea
           ref={input}
-          aria-label="设备 Shell 命令"
+          aria-label="设备命令"
           value={command}
           rows={2}
           maxLength={8192}

@@ -8,6 +8,8 @@ The platform supports simulated scheduling and physical-device execution targeti
 
 An isolated Podman lab is available for local Linux multi-node validation. Run `uv run python scripts/pod_lab.py up` to start one control-plane pod and three node pods, with 60 simulated devices by default. Use `verify` to check concurrency and failure handling, and `down` to stop the lab while retaining its data. The lab does not modify the existing development stack. See the [Podman lab guide](docs/runbooks/podman-lab.md).
 
+iOS support on macOS nodes is available through Appium XCUITest / WDA: device readiness, MJPEG preview, remote actions, command history, and execution-engine step screenshots. See the [iOS setup and validation guide](docs/runbooks/ios-node.md) for signing requirements, supported actions, and the distinction between mock verification and physical-device acceptance.
+
 ## Development setup
 
 Requirements: Python 3.12, uv 0.13.4, Node.js 22+, pnpm 11.25.0, and either Docker Compose or Podman with podman-compose. Python and frontend dependency versions are locked in `uv.lock` and `pnpm-lock.yaml`, respectively.
@@ -39,7 +41,7 @@ Creating a task does not start a test. Enabled cases without a Stable version ca
 
 ### Case management
 
-Maintain modules, versions, and device models in **Reference Data (基础数据)** before creating Android OS or App cases. OS cases use Android versions and chipset platforms; App cases use the application's own versions, with modules and versions belonging to a specific App. Case identifiers remain fixed. Content, status, and the reference-data names at the time of editing are stored with each version.
+Cases now belong to an **application and a hierarchical module**, with Android, iOS, or browser as their execution platform. An operating system is also an application. Use **Applications & Modules (应用与模块)** to maintain the tree, and the case library to filter descendants or bulk-move cases. Ownership changes do not create content versions or move Stable. Existing versions and execution snapshots remain immutable. See the [application/module guide](docs/runbooks/application-modules.md) for migration 0018, legacy compatibility, and upgrade instructions. Browser tasks now run through isolated Playwright sessions on centrally scheduled node slots; see the [browser setup guide](docs/runbooks/browser-node.md). A [unified host node](docs/runbooks/host-node.md) can advertise Android, iOS and Browser together and route cases to matching resources.
 
 Steps and expected results support Markdown and are converted to plain text for execution. The case library supports combined server-side filters. Existing schema 1 content remains viewable; structured fields must be completed when editing it. Physical-device inventory collects ADB state, device model, and product identifiers. Automatic mapping to structured applicability criteria and APK management are not yet integrated.
 

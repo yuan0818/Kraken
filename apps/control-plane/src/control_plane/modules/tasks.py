@@ -115,7 +115,9 @@ def detail(conn, task_id):
         raise service.Conflict("not_found", "测试任务不存在")
     cases = rows(
         conn,
-        """SELECT c.id,c.code,c.name,tc.position,c.stable_version_id,v.content AS latest_content,
+        """SELECT c.id,c.code,c.name,c.app_id,c.module_id,tc.position,c.stable_version_id,v.content AS latest_content,
+        sv.content->>'device_platform' AS stable_platform,
+        coalesce(sv.content->'browser_engines','[]'::jsonb) AS stable_browser_engines,
         (sv.id IS NOT NULL AND coalesce(sv.content->>'status','active')='active') AS stable_ready
         FROM task_cases tc JOIN cases c ON c.id=tc.case_id
         LEFT JOIN case_versions sv ON sv.id=c.stable_version_id
@@ -193,6 +195,14 @@ def preflight(task):
     errors = []
     if not task["cases"]:
         errors.append("任务尚未添加用例")
+    browser = task.get("configuration", {}).get("browser")
+    if any((c.get("stable_platform") == "browser") != bool(browser) for c in task["cases"]):
+        errors.append("用例平台与执行目标不一致：浏览器任务仅包含浏览器用例，请配置浏览器入口地址")
+    if browser and any(
+        c.get("stable_browser_engines") and browser["engine"] not in c["stable_browser_engines"]
+        for c in task["cases"]
+    ):
+        errors.append("所选浏览器不符合部分用例的适用浏览器范围")
     invalid = [c["code"] for c in task["cases"] if not c["stable_ready"]]
     if invalid:
         errors.append("以下用例尚无已启用的 Stable：" + "、".join(invalid))
@@ -260,7 +270,11 @@ def trigger(conn, task_id, request_id, expected_revision, subject, *, scheduled_
                 "INSERT INTO attempts(id,case_run_id,number,simulation) VALUES (:id,:cr,1,:sim)",
                 id=uuid4(),
                 cr=cr,
-                sim=not task["configuration"].get("target_device_id"),
+                sim=not (
+                    task["configuration"].get("auto_assign")
+                    or task["configuration"].get("target_device_id")
+                    or task["configuration"].get("browser")
+                ),
             )
     service.audit(conn, subject, "task.trigger", run_id)
     return batch(conn, run_id)

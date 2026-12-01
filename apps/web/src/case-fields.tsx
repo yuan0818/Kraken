@@ -1,6 +1,15 @@
-import { Form, Input, Select, type FormInstance } from "antd";
+import {
+  Alert,
+  Form,
+  Input,
+  Select,
+  TreeSelect,
+  type FormInstance,
+} from "antd";
 import type { Catalog } from "@kraken/api-client";
 import { catalogOptions, caseStatuses, levels } from "./case-model";
+import { moduleNodes } from "./module-tree";
+import { platformOptions } from "./case-model";
 import { MarkdownInput, validateCaseMarkdown } from "./case-markdown";
 export function CaseFields({
   form,
@@ -11,14 +20,21 @@ export function CaseFields({
   catalogs: Catalog[];
   existing: boolean;
 }) {
-  const target = Form.useWatch("target", form) ?? "android_os";
+  const platform = Form.useWatch("device_platform", form) ?? "android";
   const appId = Form.useWatch("app_id", form);
-  const os = target === "android_os";
+
   const required = [
     { required: true, whitespace: true, message: "请填写此项" },
   ];
   return (
     <>
+      {platform === "browser" && (
+        <Alert
+          type="info"
+          showIcon
+          message="浏览器用例在测试任务中配置入口地址和浏览器类型，通过节点空闲槽位执行。"
+        />
+      )}
       <div className="form-section-title">基本信息</div>
       <div className="case-form-grid">
         <Form.Item
@@ -53,13 +69,12 @@ export function CaseFields({
             maxLength={200}
           />
         </Form.Item>
-        <Form.Item name="target" label="被测对象" rules={[{ required: true }]}>
-          <Select
-            options={[
-              { value: "android_os", label: "Android OS" },
-              { value: "app", label: "App" },
-            ]}
-          />
+        <Form.Item
+          name="device_platform"
+          label="执行平台"
+          rules={[{ required: true }]}
+        >
+          <Select options={platformOptions} />
         </Form.Item>
         <Form.Item name="title" label="版本说明" rules={required}>
           <Input maxLength={200} placeholder="例如：补充首次启动场景" />
@@ -83,80 +98,96 @@ export function CaseFields({
         </a>
       </div>
       <div className="case-form-grid">
-        {!os && (
-          <Form.Item
-            name="app_id"
-            label="App"
-            rules={[{ required: true, message: "请选择 App" }]}
-          >
-            <Select
-              placeholder="选择 App"
-              showSearch
-              optionFilterProp="label"
-              options={catalogOptions(catalogs, "application")}
-            />
-          </Form.Item>
-        )}
         <Form.Item
-          name="module_id"
-          label={os ? "系统模块" : "App 模块"}
-          rules={[{ required: true, message: "请选择模块" }]}
+          name="app_id"
+          label="所属应用"
+          rules={[{ required: true, message: "请选择应用" }]}
         >
           <Select
-            placeholder={
-              os ? "选择系统模块" : appId ? "选择 App 模块" : "请先选择 App"
-            }
+            disabled={existing}
             showSearch
             optionFilterProp="label"
-            disabled={!os && !appId}
-            options={catalogOptions(
-              catalogs,
-              os ? "system_module" : "app_module",
-              os ? undefined : appId,
-            )}
+            placeholder="选择应用"
+            options={catalogOptions(catalogs, "application")}
           />
         </Form.Item>
-        {os ? (
-          <Form.Item name="android_version_ids" label="适用 Android 版本">
-            <Select
-              mode="multiple"
-              allowClear
-              placeholder="不限 Android 版本"
-              optionFilterProp="label"
-              options={catalogOptions(catalogs, "android_version")}
-            />
-          </Form.Item>
-        ) : (
-          <Form.Item name="app_version_ids" label="适用 App 版本">
-            <Select
-              mode="multiple"
-              allowClear
-              placeholder={appId ? "不限 App 版本" : "请先选择 App"}
-              disabled={!appId}
-              optionFilterProp="label"
-              options={
-                appId ? catalogOptions(catalogs, "app_version", appId) : []
-              }
-            />
-          </Form.Item>
-        )}
-        <Form.Item name="device_model_ids" label="适用机型">
+        <Form.Item
+          name="module_id"
+          label="模块"
+          extra={
+            existing
+              ? "归属调整请使用用例列表的移动操作，不产生新版本。"
+              : "留空归入未分类；任意层级均可挂载用例。"
+          }
+        >
+          <TreeSelect
+            disabled={existing || !appId}
+            allowClear
+            showSearch
+            treeNodeFilterProp="title"
+            treeDefaultExpandAll
+            placeholder="未分类"
+            treeData={moduleNodes(catalogs, appId)}
+          />
+        </Form.Item>
+        <Form.Item name="app_version_ids" label="适用应用版本">
           <Select
             mode="multiple"
             allowClear
-            placeholder="不限机型"
+            disabled={!appId}
+            placeholder="不限应用版本"
             optionFilterProp="label"
-            options={catalogOptions(catalogs, "device_model")}
+            options={
+              appId ? catalogOptions(catalogs, "app_version", appId) : []
+            }
           />
         </Form.Item>
-        {os && (
-          <Form.Item name="chip_platform_ids" label="适用芯片平台">
+        {platform === "android" && (
+          <>
+            <Form.Item name="android_version_ids" label="适用 Android 版本">
+              <Select
+                mode="multiple"
+                allowClear
+                options={catalogOptions(catalogs, "android_version")}
+              />
+            </Form.Item>
+            <Form.Item name="chip_platform_ids" label="适用芯片平台">
+              <Select
+                mode="multiple"
+                allowClear
+                options={catalogOptions(catalogs, "chip_platform")}
+              />
+            </Form.Item>
+          </>
+        )}
+        {platform === "ios" && (
+          <Form.Item name="ios_version_ids" label="适用 iOS 版本">
             <Select
               mode="multiple"
               allowClear
-              placeholder="不限芯片平台"
-              optionFilterProp="label"
-              options={catalogOptions(catalogs, "chip_platform")}
+              options={catalogOptions(catalogs, "ios_version")}
+            />
+          </Form.Item>
+        )}
+        {platform !== "browser" ? (
+          <Form.Item name="device_model_ids" label="适用机型">
+            <Select
+              mode="multiple"
+              allowClear
+              options={catalogOptions(catalogs, "device_model")}
+            />
+          </Form.Item>
+        ) : (
+          <Form.Item name="browser_engines" label="适用浏览器">
+            <Select
+              mode="multiple"
+              allowClear
+              placeholder="不限浏览器"
+              options={[
+                { value: "chromium", label: "Chromium" },
+                { value: "firefox", label: "Firefox" },
+                { value: "webkit", label: "WebKit" },
+              ]}
             />
           </Form.Item>
         )}
@@ -212,11 +243,14 @@ export function CaseFields({
       </div>
       <Form.Item
         name="required_tags"
-        label="附加设备标签"
-        extra="匹配具备全部标签的设备；当前模拟节点使用 simulator 标签。"
+        label={platform === "browser" ? "执行标签" : "附加资源标签"}
+        extra={platform === "browser"
+          ? "标记 headless 表示允许无头执行，也可使用有界面实例；不标记则仅使用有界面实例。"
+          : "匹配具备全部标签的执行资源；当前模拟节点使用 simulator 标签。"}
       >
         <Select
           mode="tags"
+          options={platform === "browser" ? [{ value: "headless", label: "headless · 允许无头执行" }] : []}
           placeholder="输入标签后回车"
           tokenSeparators={[",", "，"]}
         />

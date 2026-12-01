@@ -12,7 +12,7 @@ def digest(token):
 
 def device(conn, did):
     d = one(conn, "SELECT * FROM devices WHERE id=:id FOR UPDATE", id=did)
-    if not d or d["adb_state"] is None:
+    if not d or (d["adb_state"] is None and d["platform"] != "ios"):
         raise Conflict("invalid_device", "请选择已接入的真机")
     return d
 
@@ -39,7 +39,7 @@ def lease(conn, did, token, subject, close=False):
         raise Conflict("device_busy", "设备正被任务或其他控制会话占用")
     fresh = one(
         conn,
-        "SELECT id FROM devices WHERE id=:id AND adb_state='device' AND artemis_state='ready' AND observed_at>now()-interval '15 seconds'",
+        "SELECT id FROM devices WHERE id=:id AND NOT quarantined AND ((platform='android' AND adb_state='device' AND artemis_state='ready') OR (platform='ios' AND transport_state='ready' AND automation_state='ready' AND artemis_state<>'busy')) AND observed_at>now()-interval '15 seconds'",
         id=did,
     )
     if not fresh:
@@ -57,6 +57,15 @@ def lease(conn, did, token, subject, close=False):
 
 def enqueue(conn, did, payload, token, subject):
     d = device(conn, did)
+    if d["platform"] == "ios":
+        if payload["kind"] == "shell" or (
+            payload["kind"] == "key" and payload["key"] not in {"HOME", "VOLUME_UP", "VOLUME_DOWN"}
+        ):
+            raise Conflict("unsupported_action", "iOS 不支持此操作")
+        if payload["kind"] in {"tap", "swipe"} and not payload.get("viewport"):
+            raise Conflict("stale_viewport", "请等待 iPhone 新画面")
+    elif payload["kind"] == "device_command":
+        raise Conflict("unsupported_action", "结构化设备命令仅适用于 iOS")
     if payload["kind"] != "frame":
         if not token or not secrets.compare_digest(d["remote_token"] or "", digest(token)):
             raise Conflict("invalid_control_token", "请先申请控制权")

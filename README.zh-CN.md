@@ -8,6 +8,8 @@ Kraken 是独立的一站式 UI 测试平台。一个逻辑控制面管理多个
 
 本地 Linux 多节点验证已提供独立 Podman 实验室：`uv run python scripts/pod_lab.py up` 启动 1 个控制面 Pod + 3 个节点 Pod，默认共 60 个模拟设备；`verify` 运行并发与故障检查，`down` 停止并保留数据。它不改变现有开发栈，详见 [Podman 验证说明](docs/runbooks/podman-lab.md)。
 
+macOS 节点已加入 Appium XCUITest / WDA 的 iOS 适配：设备就绪状态、MJPEG 预览、远控操作、命令历史与执行引擎步骤截图。签名要求、支持范围及模拟验证与真机验收的区别见 [iOS 节点说明](docs/runbooks/ios-node.md)。
+
 ## 开发启动
 
 要求 Python 3.12、uv 0.13.4、Node 22+、pnpm 11.25.0，以及 Docker Compose 或 Podman + podman-compose。Python 与前端版本分别由 `uv.lock`、`pnpm-lock.yaml` 固定。
@@ -33,7 +35,7 @@ uv run python scripts/dev.py
 
 页面流程：维护用例并设置 Stable → 新建测试任务（用例集合）→ 在带筛选条件的弹窗中添加已启用用例 → 配置并发/顺序、定时和重试 → 保存 → 立即执行或等待定时触发 → 查看执行批次及各用例全部尝试。创建任务不会执行测试；可先加入尚无 Stable 的已启用用例，执行前必须补齐可用 Stable。每次尝试仍在开始授权时读取当前 Stable。详见 [测试任务说明](docs/runbooks/test-tasks.md)。
 
-先在“基础数据”维护模块、版本及机型，再创建 Android OS 或 App 用例。OS 使用 Android 版本和芯片平台，App 使用自身版本，模块和版本归属到指定 App。编号固定，内容、状态和当时的基础数据名称随版本保存。步骤和预期结果支持 Markdown，执行时使用纯文本。用例库支持服务端组合检索，已有 schema 1 内容仍可查看，编辑时补齐结构化字段。真机清单已采集 ADB 状态、型号和产品标识，自动映射结构化适用范围及 APK 管理待接入。
+用例统一归属应用及其树级模块，OS 也作为应用管理；每条用例标注 Android、iOS 或浏览器执行平台。通过“应用与模块”维护目录，用例库支持包含子模块的筛选和批量移动。归属调整不创建内容版本、不切换 Stable；历史版本与执行快照保持不变。步骤与预期继续支持 Markdown。浏览器任务通过节点槽位调度，在独立 Playwright 会话中执行，接入方式见 [浏览器执行说明](docs/runbooks/browser-node.md)。[统一节点进程](docs/runbooks/host-node.md) 支持同一节点上报 Android、iOS、Browser 能力，并按用例平台分配对应资源。迁移 0018、旧数据兼容与升级方式见 [应用与模块说明](docs/runbooks/application-modules.md)。
 
 Excel 导入入口：用例管理 → Excel 导入（或侧栏“导入中心”）。上传、映射、预览后选择采纳；无变化不追加版本，冲突需逐行确认，任何采纳都不移动 Stable。来源名称 + 工作表名 + 编号作为稳定来源身份；后续导入保持前两者不变。原文件和每次预览/采纳结果均可追溯。格式、限制与并发规则见 [用例导入说明](docs/runbooks/case-imports.md)。
 

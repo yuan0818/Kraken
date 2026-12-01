@@ -1,5 +1,50 @@
 {
   "$defs": {
+    "BrowserLaunch": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        },
+        "engine": {
+          "default": "chromium",
+          "enum": [
+            "chromium",
+            "firefox",
+            "webkit"
+          ],
+          "title": "Engine",
+          "type": "string"
+        },
+        "width": {
+          "default": 1440,
+          "maximum": 3840,
+          "minimum": 320,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "default": 900,
+          "maximum": 2160,
+          "minimum": 240,
+          "title": "Height",
+          "type": "integer"
+        },
+        "headless": {
+          "default": true,
+          "title": "Headless",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "title": "BrowserLaunch",
+      "type": "object"
+    },
     "CaseContent": {
       "additionalProperties": false,
       "properties": {
@@ -7,7 +52,8 @@
           "default": 1,
           "enum": [
             1,
-            2
+            2,
+            3
           ],
           "title": "Schema Version",
           "type": "integer"
@@ -19,12 +65,45 @@
           "type": "string"
         },
         "target": {
+          "default": "app",
           "enum": [
             "app",
-            "android_os"
+            "android_os",
+            "ios_os"
           ],
           "title": "Target",
           "type": "string"
+        },
+        "device_platform": {
+          "default": "android",
+          "enum": [
+            "android",
+            "ios",
+            "browser"
+          ],
+          "title": "Device Platform",
+          "type": "string"
+        },
+        "ios_version_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Ios Version Ids",
+          "type": "array"
+        },
+        "browser_engines": {
+          "items": {
+            "enum": [
+              "chromium",
+              "firefox",
+              "webkit"
+            ],
+            "type": "string"
+          },
+          "title": "Browser Engines",
+          "type": "array"
         },
         "steps": {
           "items": {
@@ -192,7 +271,6 @@
       },
       "required": [
         "title",
-        "target",
         "steps",
         "assertions"
       ],
@@ -223,6 +301,27 @@
   },
   "additionalProperties": false,
   "properties": {
+    "browser": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BrowserLaunch"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "device_platform": {
+      "default": "android",
+      "enum": [
+        "android",
+        "ios",
+        "browser"
+      ],
+      "title": "Device Platform",
+      "type": "string"
+    },
     "quality_tools": {
       "items": {
         "enum": [
